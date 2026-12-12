@@ -45,15 +45,18 @@ only through USB adapters with register-level ("PortIO mode") access, the Xecute
 
 ```
 src/
-  main.ts            startup: API checks, Form1, settings, USB attach/detach
+  main.ts            startup: API checks, ?mock= (the simulator), Form1
+  time.ts            sleep (Sleep) and timeGetTime
   forms/             the WinForms-like runtime: Control, Button, Label, TextBox, CheckBox, RadioButton,
                      GroupBox, TabControl, ComboBox, ListBox, PictureBox, LinkLabel, DataGrid,
-                     ContextMenu, ToolTip, Form (modal dialogs), MessageBox
-  app/               Form1's state and logic, one module per tab (firmtools, dvdkey32, mtk, hitachi)
-                     plus shared (log, ports, drive detection, settings)
+                     ContextMenu, ToolTip, Form (modal dialogs), MessageBox, Application.DoEvents
+  app/               Form1: form1.ts (the class, its state, load and menus), ports.ts (the adapter,
+                     WndProc, the port list), drives.ts (drive detection), later one module per tab;
+                     index.ts loads them all
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
-  usb/               the X360USB PRO over WebUSB, and the simulated adapter and drives
-  ata/               ata.cpp: register access, ATA and ATAPI PIO commands, timeouts
+  usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
+                     over it: timeouts, the request lock), sim/ (the simulated adapter and drives)
+  ata/               ata.ts: ata.cpp (register access, ATA and ATAPI PIO commands, its USB layer)
   drives/            vendor protocols: liteon/, benq/, samsung/, hitachi/
   firmware/          image parsing, spoofing, checksums, the genuine-firmware hashes
   crypto/            crypto.cpp and md5.cpp
@@ -79,6 +82,12 @@ docs/PLAN.md         the plan and its status
   sets the property and let the event follow; don't route around it.
 - Strings where the original names itself with its version (the caption, the log's session
   header) use `APP_TITLE` (app/title.ts). Every other text is the original's.
+- Form1 is split over modules: `app/form1.ts` declares the class, and each other module adds its
+  methods with `declare module './form1' { interface Form1 { ... } }` and
+  `Form1.prototype.X = async function (this: Form1) { ... }`. Import Form1 from `app/index.ts`.
+- A drive operation (anything that talks to the adapter) runs through `this.runOperation(...)`, a queue,
+  as the desktop's blocking UI thread ran them; inside one, call methods directly and never await
+  `runOperation`. `Application::DoEvents()` is `await Application.DoEvents()`.
 - `?dialog=<Form>` in the URL opens that dialog over the main window (`main.ts`), for checking how it
   looks.
 - DOM tests start with `// @vitest-environment happy-dom`.

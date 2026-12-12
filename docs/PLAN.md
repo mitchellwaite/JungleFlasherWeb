@@ -15,7 +15,7 @@ commit `4f52a63`.
 |---|---|---|
 | 0 | Scaffold, generators | done (2026-12-12) |
 | 1 | The UI: every form, static, plus the behaviour that needs no drive | done but the fidelity check (2026-12-12) |
-| 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | not started |
+| 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | done on the simulator; the hardware check is left (2026-12-12) |
 | 3 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | not started |
 | 4 | BenQ VAD6038: unlock, dump, spoof, write | not started |
 | 5 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | not started |
@@ -89,12 +89,26 @@ These are my choices; each can be changed before the phase that depends on it st
    |
  drives/liteon, benq, samsung, hitachi   (vendor intro/outro, SPI and parallel flash, keys)
    |
- ata/  (ata.cpp: ReadReg8/16, WriteReg8/16, WaitReg, AtaCommand, PIO in/out, ATAPI packet)
-   |
- usb/  X360Usb: a request/reply transport with a lock and timeouts
-   |-- WebUsbX360  (navigator.usb, VID 11D4, PID 8333 / 8337, interface 0, bulk EP 1 OUT / 0x81 IN)
-   `-- SimX360     (a simulated adapter with simulated drives, for tests and ?mock=)
+ ata/ata.ts  (ata.cpp: ReadReg8/16, WriteReg8/16, WaitReg, AtaCommand, PIO in/out, ATAPI packet,
+   |          and its USB device layer: UsbReadReg8/16, UsbWriteReg8/16, UsbTransfer)
+ usb/libusb.ts  (libusb 0.1's usb_open, usb_bulk_write, usb_bulk_read, ... over WebUSB: timeouts, the
+   |             request/reply lock withUsbLock, handles sharing one device)
+ usb/device.ts  UsbBackend, one of:
+   |-- WebUSB      (navigator.usb, VID 11D4, PID 8333 / 8337, interface 0, bulk EP 1 OUT / 0x81 IN)
+   `-- usb/sim     (a simulated adapter with simulated drives, for tests and ?mock=)
 ```
+
+Form1 is one class split over several modules: `app/form1.ts` declares it, and `app/ports.ts`,
+`app/drives.ts` (and each later tab's module) add their methods to it by module augmentation
+(`declare module './form1' { interface Form1 { ... } }`, then `Form1.prototype.X = async function`), so a
+ported method keeps `this.` and reads like its source. `app/index.ts` imports them all; use Form1 from
+there.
+
+Drive operations run one at a time through `Form1.runOperation`, a queue, as the desktop's blocking UI
+thread ran them: a handler that starts one (a Refresh button, the port combo box, an attach) queues it.
+Code inside an operation calls the methods directly and never awaits `runOperation`. The original's
+`Application::DoEvents()` is `await Application.DoEvents()` (forms/core.ts), which lets the page repaint;
+`Sleep` and `timeGetTime` are in `src/time.ts`.
 
 ### The X360USB PRO's protocol (from `ata.cpp` and `Form1.cpp`)
 
@@ -126,8 +140,8 @@ packets beyond registers and blocks (phase 6).
 Command `02` takes the drive for register access (`OpenX360UsbPro` sends it, as does choosing Port I/O
 on the Hitachi tab); `01`, then `05` and `07`, release it to the PC (`isUsbProReleased`), which
 JungleFlasher does for WinAPI mode on the Hitachi tab and `01` on exit. This version has no WinAPI
-mode, so it sends `02` on open and `01` only when the user disconnects the adapter or closes the page
-(best effort, on `pagehide`).
+mode, so it sends `02` on open and `01` only as the page closes (`Form1_Closing`, on `pagehide`, best
+effort: a closing page can't wait for the reply).
 
 Register numbers below 10 go to the adapter; JungleFlasher's other numbers are PC I/O ports, which this
 version doesn't have. In the I/O port lists an adapter is `0x0000` (`channelList` descriptions
@@ -295,6 +309,70 @@ go-ahead, to take screenshots of each tab and dialog.
 Done when: with the simulator, and then with a real X360USB PRO and drive, the DVDKey 32 and MTK Flash
 32 tabs show the adapter, its version and the drive's vendor, model and firmware as desktop
 JungleFlasher does, with the same log lines.
+
+Done on the simulator (2026-12-12). What was built:
+
+- `src/usb/device.ts`: the adapter's IDs, the `UsbDeviceLike` and `UsbBackend` interfaces (WebUSB's
+  `USBDevice` and `navigator.usb`, or the simulator), `usbBackend()` and `setUsbBackend()`.
+- `src/usb/libusb.ts`: the libusb 0.1 calls the original makes, over WebUSB. Reads ask for a multiple of
+  64 bytes and return what arrived; a transfer that outlasts its timeout returns `-116` (ETIMEDOUT) and
+  the device is closed, which aborts the transfer, and reopened with its configuration and interface,
+  so the next request starts clean (a device that can't be reopened is dead until it is opened again).
+  Handles on one device share it (the original opens the adapter from Form1.cpp and from ata.cpp).
+  `withUsbLock` holds a request and its reply together.
+- `src/ata/ata.ts`: `ata.cpp`'s structures, register access, `WaitReg`, `AtaCommand`, the PIO and ATAPI
+  commands and their error texts, and its USB device layer (`UsbReadReg8/16`, `UsbWriteReg8/16`,
+  `UsbReadBlock2`, `UsbWriteBlock`, `UsbCommand`, `UsbOpenDevice`, `UsbTransfer`), with the X360USB
+  branch only. Its USB transfers use 15 s timeouts, Form1.cpp's 10 s out and 5 s in, as the original.
+- `src/usb/sim`: a simulated X360USB PRO and Bad Ass (the packets above, the version, fault injection
+  and latency), an ATA register file with a simulated drive (IDENTIFY, INQUIRY with the identity strings
+  JungleFlasher checks, the vendor probes `DetectDriveMake` sends) and profiles: `liteon-phat`,
+  `liteon-slim`, `liteon-slim2`, `benq`, `samsung`, `hitachi`, `hitachi-79`, `hdd`, `no-drive`. Keys and
+  barcodes in it are synthetic. `?mock=<profile>` runs the app on it (`&adapter=badass` or `both`,
+  `&granted=0` to start with no adapter allowed, `&version=1.2`); `window.jfSim` reaches it from the
+  console.
+- `src/app/ports.ts`: Form1.cpp's X360USB functions (detect, open, close, version, transfer, command),
+  the device-change part of `WndProc`, `EnumerateIoPorts` (adapters only), `ApplySelectedPort`, the
+  three port combo boxes, the Refresh buttons and the button helpers.
+- `src/app/drives.ts`: `IdentifySelectedDrive`, `DetectAtaHardDisk`, `SendAtapiDeviceReset` and
+  `DetectDriveMake` with its seven probes in the original's order and with its timeouts.
+- `Form1_Load` detects the adapters, logs their versions and fills the port list as the original does;
+  `Form1_Closing` sends `01`; Ctrl+F7's new session re-reads the drive.
+- `forms`: `Application.DoEvents()`; ComboBox's `Items.Clear` and `RemoveAt` no longer raise
+  SelectedIndexChanged, and selecting one of two items with the same text selects that one, as in
+  WinForms.
+- Tests (215): golden packet sequences for the ATA layer, the shim's timeouts and handles, the
+  simulator, and Form1's startup, attach and detach, port selection and every drive profile's labels
+  and log lines.
+
+Differences from the original, all forced by the browser:
+
+- WebUSB offers an adapter only after the user has picked it once in the browser's chooser, which only a
+  click or a key can open (a page load can't). So when no adapter the page may use is attached (none
+  picked yet, or the one picked is unplugged), startup first shows a box of its own ("No X360USB PRO or
+  Bad Ass that this page may use is connected. Click OK to choose yours in the browser's list of USB
+  devices.", OK and Cancel), and its OK opens the chooser (the user's decision, 2026-12-12). What the user
+  picks is then detected and logged as the original does at startup; the original's "No I/O ports were
+  found during Enumeration!" box comes only if no adapter was picked. The chooser also opens from the
+  X360USB pictures on the DVDKey 32 and MTK Flash 32 tabs (hand cursor and a tooltip) and from the three
+  Refresh buttons while no port is listed (where the original's do nothing). Once allowed and attached,
+  the adapter is found at every start with no box.
+- Attach and detach come from `navigator.usb`'s events, not `WM_DEVICECHANGE`; they run `WndProc`'s
+  X360USB part. Its drive-letter part (`RefreshCdDvdDriveList`, `ScanForHitachiDrive`) has no browser
+  equivalent.
+- With every adapter gone the drive labels keep their last text, as the original's do when it has no PC
+  port to fall back on.
+- Not ported, because nothing in the original calls them: `WriteX360UsbReg16`, `ReadX360UsbReg16`,
+  `PrintAtaResult`, `PrintAtaErrorCode`, `UsbReadBlock`, `UsbWriteBlockEmpty`, `GetTime`. Not ported,
+  because a browser can't reach them: the PC-port paths of `EnumerateIoPorts` and `ApplySelectedPort`
+  (the PCI scan, `UpdatePortIoOption`, the "No VIA ports" boxes), the USB Only, Via Ports Only and
+  Non-IDE Ports handlers (decision 5) and the Hitachi Refresh button's WinAPI branch (commands `05`,
+  `07`).
+
+Left: **the hardware check**, with the user's X360USB PRO and a drive, read-only: the adapter's
+descriptors (configuration 1, interface 0, bulk 0x01/0x81), its version, the drive's labels and log
+lines, and the round-trip time of a register read (Risks, "Speed"). Chrome needs the adapter on WinUSB
+(Risks, "WinUSB on Windows").
 
 ## Phase 3: Lite-On flashing
 
@@ -718,6 +796,18 @@ save or flash the wrong data, or hang.
     ignores its slot argument when a working folder is set; wrong texts (operation 6's "are a Match!",
     the revision labels in two "Non-Stock" boxes, "Unlock" for the button that reads "Execute").
 
+**Detection (phase 2, all kept)**
+
+19. `DetectAtaHardDisk` uses one pair of counters for the model and then the serial number, so the
+    Vendor and Name labels of a hard disk are cut at the serial number's lengths (often empty).
+20. `IdentifySelectedDrive`'s test before `DetectDriveMake` joins four "not equal" tests with `&&`
+    where it means "not DL10": it skips detection for any drive with one of INQUIRY bytes 24 to 27 as
+    in "DL10" (a `D` at 24, say), not only for "DL10" itself. The Xbox drives' models have none.
+21. `IdentifySelectedDrive` returns without restoring the cursor when a slim drive's barcode reads
+    `FF FF`; it stays the wait cursor until the next operation sets it.
+22. `DisableMtkFlashButtons` and `DisableDvdKeyButtons` index the port list with no port selected
+    (`-1`, unsigned): the port treats that as no port.
+
 ## Verification
 
 - **Unit tests** (Vitest): every packet builder and parser, the crypto against known vectors, firmware
@@ -747,7 +837,10 @@ save or flash the wrong data, or hang.
 - **Speed.** Each register access is a USB round trip, through the browser's USB service. Likely a few
   hundred microseconds to a millisecond more per exchange than libusb; the SPI paths move pages per
   exchange, so a full read or write should stay within seconds to a minute. Measure in phase 2.
-- **Stale replies after a timeout** (above): the transport must reset rather than carry on.
+- **Stale replies after a timeout** (above): the transport closes and reopens the device, which aborts
+  the browser's transfer, but a reply already in the adapter's own buffer stays there and can be read as
+  the next request's. libusb's timeout on the desktop has the same limit, so the port matches the
+  original; check on the hardware whether the adapter's version request after a reopen reads clean.
 - **A tab left in the background** gets its timers throttled; transfers continue, but `sleep`s
   stretch. Use a Web Worker for timing-sensitive waits if measurements show a problem.
 - **Bricking a drive** by a porting mistake in the erase/write paths: simulator first, byte-for-byte

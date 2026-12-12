@@ -16,6 +16,7 @@ import {
   Keys,
   MessageBoxButtons,
   MessageBoxIcon,
+  reportError,
 } from '../forms/core';
 import { MessageBox } from '../forms/messagebox';
 import { ProjectName } from '../dialogs/projectName';
@@ -30,7 +31,11 @@ import {
   SessionLogFile,
 } from '../storage/folders';
 import { Registry } from '../storage/registry';
+import { sleep } from '../time';
+import { usbState } from '../ata/ata';
+import { usbBackend } from '../usb/device';
 import { openFileDialog, openTextWindow } from './files';
+import { AtaChannelInfo } from './structs';
 import { APP_TITLE } from './title';
 
 /** asctime(localtime(now)) as the C runtime writes it, without its "\n": "Sat Dec 12 09:05:03 2026". */
@@ -70,6 +75,22 @@ export class Form1 extends FormOf(design) {
   hitachiTransferMethodText = '';
   isHackerMode = false;
   isKeyDbDisabled = false;
+  // The X360USB PRO and Bad Ass (Form1.h).
+  isUsbProAttached = false;
+  wasUsbProAttached = false;
+  isUsbBadAssAttached = false;
+  wasUsbBadAssAttached = false;
+  isUsbProReleased = false;
+  usbProVersion = '';
+  usbBadAssVersion = '';
+  selectedIoPortIndex = 0;
+  /** The I/O ports the three combo boxes list (AtaChannelInfo channelList[32]). */
+  channelList: AtaChannelInfo[] = Array.from({ length: 32 }, () => new AtaChannelInfo());
+  // What the key database says of the drive (phase 7).
+  keyDbKeyText = '';
+  keyDbRecordIndex = '';
+  keyDbLastFile = '';
+  keyDbWorkingDir = '';
 
   /** The folders behind backupFolderPath and workingFolderPath (the current directory). */
   backupFolder: FileSystemDirectoryHandle | null = null;
@@ -85,6 +106,39 @@ export class Form1 extends FormOf(design) {
     this.sessionLog.onError = () => {
       void MessageBox.Show(`${this.workingFolderPath}\\jf.log`, "Can't open log file", MessageBoxButtons.OK);
     };
+    // Not in the original: WebUSB offers an adapter only after the user has picked it in the browser's
+    // chooser, which needs a click. The four X360USB pictures are that click.
+    const chooserTip = "Click to choose the X360USB PRO or Bad Ass in the browser's list (needed once).";
+    for (const picture of [
+      this.keyX360UsbMissingPictureBox,
+      this.keyX360UsbFoundPictureBox,
+      this.mtkX360UsbMissingPictureBox,
+      this.mtkX360UsbFoundPictureBox,
+    ]) {
+      picture.Cursor = Cursors.Hand;
+      this.mainToolTip.SetToolTip(picture, chooserTip);
+      picture.Click.add(() => {
+        void this.chooseX360UsbDevice();
+      });
+    }
+  }
+
+  #operations: Promise<void> = Promise.resolve();
+
+  /**
+   * Not in the original: drive operations run one after another, as the desktop's blocking UI thread ran
+   * them. An error goes to reportError and the chain goes on. Don't await it from inside an operation.
+   */
+  runOperation(fn: () => Promise<unknown>): Promise<void> {
+    const run = this.#operations.then(async () => {
+      try {
+        await fn();
+      } catch (error) {
+        reportError(error);
+      }
+    });
+    this.#operations = run;
+    return run;
   }
 
   // -------------------------------------------------------------------------------------------------
@@ -95,6 +149,8 @@ export class Form1 extends FormOf(design) {
     this.Cursor = Cursors.AppStarting;
     this.isFormReady = false;
     let doCom: string;
+    let doIO: string;
+    let ioPort: string;
     let doDevID: string;
     // Dropped: FindWindow for the message boxes' CBT hook (MessageBox centres itself), and the window's
     // place from Left and Top (the page places it: docs/PLAN.md, decision 8).
@@ -111,8 +167,11 @@ export class Form1 extends FormOf(design) {
     let hitTran: string;
     let delay32: string | null = null;
 
-    // IOPort: the I/O port list comes in phase 2.
-    if (key.GetValue('IOPort') === null) key.SetValue('IOPort', '0');
+    if (key.GetValue('IOPort') !== null) ioPort = key.GetValue('IOPort') ?? '';
+    else {
+      ioPort = '0';
+      key.SetValue('IOPort', '0');
+    }
     if (key.GetValue('COMPort') !== null) this.savedComPortIndex = key.GetValue('COMPort') ?? '';
     else {
       this.savedComPortIndex = '-1';
@@ -167,7 +226,11 @@ export class Form1 extends FormOf(design) {
       doCom = '1';
       key.SetValue('DoCom', '1');
     }
-    if (key.GetValue('DoIO') === null) key.SetValue('DoIO', '1');
+    doIO = key.GetValue('DoIO') ?? '';
+    if (key.GetValue('DoIO') === null) {
+      doIO = '1';
+      key.SetValue('DoIO', '1');
+    }
     // DoDrives (ListCdDvdDrives): a browser has no drive letters (decision 5).
     if (key.GetValue('DoDrives') === null) key.SetValue('DoDrives', '1');
     doDevID = key.GetValue('DoDevID') ?? '';
@@ -291,7 +354,63 @@ export class Form1 extends FormOf(design) {
     this.logTextBox.AppendText(sessionHeader(new Date()));
     // Dropped: "This is a 32 bit process running on ..." (a browser doesn't say), the port I/O driver
     // (InstallPortioDriver), and the PCI scan behind the I/O port list.
-    // Phase 2: the X360USB PRO and Bad Ass detection, and the I/O port list (EnumerateIoPorts).
+    // Not in the original: its WndProc heard WM_DEVICECHANGE; here the backend's events say an allowed
+    // adapter was attached or detached. They run as operations, after whatever is running.
+    const usb = usbBackend();
+    usb?.addEventListener('connect', () => void this.runOperation(() => this.WndProc()));
+    usb?.addEventListener('disconnect', () => void this.runOperation(() => this.WndProc()));
+    await this.runOperation(async () => {
+      // Not in the original: the browser's list of USB devices, when no adapter the page may use is attached.
+      await this.askForX360UsbDevice();
+      if ((await this.DetectX360UsbPro()) === 1) {
+        this.logTextBox.AppendText('X360USB PRO detected, ');
+        usbState.altProduct = 0;
+        await this.OpenX360UsbPro();
+        await this.LogX360UsbProVersion();
+        await this.CloseX360UsbPro();
+        this.logTextBox.AppendText('\r\n');
+      }
+      if ((await this.DetectX360UsbBadAss()) === 1) {
+        this.logTextBox.AppendText('X360USB BAD ASS detected, ');
+        if (usbState.proFound === 1) usbState.altProduct = 0;
+        else usbState.altProduct = 1;
+        await this.OpenX360UsbBadAss();
+        await this.LogX360UsbBadAssVersion();
+        await this.CloseX360UsbBadAss();
+        this.logTextBox.AppendText('\r\n');
+      }
+      // Dropped: InstallPortioDriver, which the original runs unless USB Only is set and an adapter was
+      // found: the web version has no port I/O driver.
+      if (doIO === '1') {
+        if (await this.EnumerateIoPorts()) {
+          this.logTextBox.AppendText(`Found ${this.ioPortComboBox.Items.Count} I/O Ports.` + '\r\n');
+          // Convert::ToInt16(ioPort) throws on text that isn't a number.
+          const saved = Number(ioPort);
+          if (ioPort.trim() === '' || !Number.isInteger(saved))
+            throw new Error('Input string was not in a correct format.');
+          if (saved > this.ioPortComboBox.Items.Count - 1)
+            this.ioPortComboBox.SelectedIndex = this.ioPortComboBox.Items.Count - 1;
+          else if (saved < 0)
+            this.ioPortComboBox.SelectedIndex = 0; // saved as -1 when no port was selected at the last close
+          else {
+            this.ioPortComboBox.SelectedIndex = 0;
+            await sleep(200);
+            this.ioPortComboBox.SelectedIndex = saved;
+          }
+          await this.ApplySelectedPort();
+          // Dropped: UpdatePortIoOption, which the original runs only without USB Only (always on here).
+        } else {
+          // Dropped: the CBT hook that centres the box (MessageBox centres itself).
+          await MessageBox.Show(
+            'No I/O ports were found during Enumeration!',
+            'JungleFlasherEx',
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Exclamation,
+          );
+          this.logTextBox.AppendText('Found 0 I/O Ports.' + '\r\n');
+        }
+      }
+    });
     if (doCom === '1') {
       // EnumerateComPorts finds none: a browser has no COM ports (decision 5).
       this.logTextBox.AppendText('Found 0 Com Ports.' + '\r\n');
@@ -442,7 +561,16 @@ export class Form1 extends FormOf(design) {
   // Form1_Closing
   Form1_Closing(): void {
     // Dropped: the Xtractor switch's COM port and the port I/O driver.
-    // Phase 2: command 01 to the X360USB PRO and closing it.
+    // A closing page can't wait: the original's calls run un-awaited, as a best effort. This is the only
+    // place command 01 (release the drive to Windows) is sent (CLAUDE.md).
+    if (usbState.proFound === 1) {
+      void (async () => {
+        if ((await this.SendX360UsbCommand(1)) === 1) {
+          await sleep(250);
+          await this.CloseX360UsbPro();
+        }
+      })().catch(reportError);
+    }
   }
 
   // Form1_Closed
@@ -653,7 +781,7 @@ export class Form1 extends FormOf(design) {
   /** Ctrl+F7: a new session, in a new job folder. */
   async #newSession(): Promise<void> {
     // Phase 3: clearing the source and target slots (ClearSourceFirmwareInfo, ClearTargetFields).
-    // Phase 2: ApplySelectedPort.
+    await this.runOperation(() => this.ApplySelectedPort());
     this.driveKeyLabel.Text = '';
     this.driveKeyStatusLabel.Text = '';
     if (!this.hasBackupFolder) return;

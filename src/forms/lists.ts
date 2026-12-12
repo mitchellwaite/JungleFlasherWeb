@@ -226,7 +226,9 @@ export class ComboBox extends Control {
     if (index < -1 || index >= this.Items.Count) throw new RangeError(`no item ${index}`);
     if (index === this.#selectedIndex) return;
     this.#selectedIndex = index;
-    this.Text = index >= 0 ? itemText(this.Items.get(index)) : '';
+    // The edit's text, not the Text property: that one selects the first item with this text, and two items
+    // can have the same text (the I/O port list has one '0x0000' per adapter).
+    super.Text = index >= 0 ? itemText(this.Items.get(index)) : '';
     this.SelectedIndexChanged.invoke(this, EventArgs.Empty);
   }
 
@@ -250,11 +252,14 @@ export class ComboBox extends Control {
     return [...this.Items].findIndex((item) => itemText(item) === text);
   }
 
+  // As WinForms' ObjectCollection.ClearInternal and RemoveAt (CB_RESETCONTENT, CB_DELETESTRING): the
+  // selection follows its item or goes, without SelectedIndexChanged. A DropDown box keeps its text
+  // (NativeClear puts it back); a DropDownList shows nothing once nothing is selected.
   #itemsChanged(removedAt?: number): void {
-    if (removedAt !== undefined && this.#selectedIndex >= removedAt && this.#selectedIndex >= 0) {
-      this.#selectedIndex = -1;
-      this.Text = '';
-      this.SelectedIndexChanged.invoke(this, EventArgs.Empty);
+    if (removedAt !== undefined && this.#selectedIndex >= 0) {
+      if (this.Items.Count === 0 || removedAt === this.#selectedIndex) this.#selectedIndex = -1;
+      else if (removedAt < this.#selectedIndex) this.#selectedIndex--;
+      if (this.#selectedIndex < 0 && this.#style === ComboBoxStyle.DropDownList) this.Text = '';
     }
     if (this.#popup) this.#renderList(this.#popup.element);
   }

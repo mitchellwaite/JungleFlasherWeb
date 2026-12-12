@@ -152,6 +152,22 @@ describe('TextBox', () => {
 });
 
 describe('lists', () => {
+  it('ComboBox: Clear and RemoveAt move the selection without SelectedIndexChanged', () => {
+    const combo = new ComboBox();
+    combo.Items.AddRange(['0x0000', '0x0000', 'x']);
+    combo.SelectedIndex = 2;
+    const changed = vi.fn();
+    combo.SelectedIndexChanged.add(changed);
+    combo.Items.RemoveAt(0);
+    expect(combo.SelectedIndex).toBe(1);
+    combo.Items.Clear();
+    expect(combo.SelectedIndex).toBe(-1);
+    expect(combo.Text).toBe('x');
+    combo.Items.Add('0x0000');
+    combo.SelectedIndex = 0;
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
   it('ComboBox: SelectedIndex sets the text and raises its event', () => {
     const combo = new ComboBox();
     combo.Items.AddRange(['a', 'b']);
@@ -164,6 +180,14 @@ describe('lists', () => {
     expect(changed).toHaveBeenCalledTimes(2);
     combo.Items.RemoveAt(0);
     expect(combo.SelectedIndex).toBe(-1);
+  });
+
+  it('ComboBox: selects an item whose text another item has too', () => {
+    const combo = new ComboBox();
+    combo.Items.AddRange(['0x0000', '0x0000']);
+    combo.SelectedIndex = 1;
+    expect(combo.SelectedIndex).toBe(1);
+    expect(combo.Text).toBe('0x0000');
   });
 
   it('ListBox: items and selection', () => {

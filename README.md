@@ -13,13 +13,21 @@ to drives only through a USB adapter that gives register-level ("PortIO mode") a
 
 ## Status
 
-Phases 0 and 1 of [docs/PLAN.md](docs/PLAN.md) are done, except for the side-by-side screenshot
-comparison with the original. The app shows JungleFlasher's window, its four tabs and nine dialogs in
-Windows XP's Luna look, with its settings, log, working folder and shortcuts. Nothing reaches a drive
-yet.
+Phases 0 to 2 of [docs/PLAN.md](docs/PLAN.md) are done, except for the side-by-side screenshot
+comparison with the original and the first run on a real adapter. The app shows JungleFlasher's window,
+its four tabs and nine dialogs in Windows XP's Luna look, with its settings, log, working folder and
+shortcuts. It finds the X360USB PRO (or Bad Ass) over WebUSB, lists it as an I/O port and identifies the
+drive behind it (vendor, model, firmware, make) as JungleFlasher does; so far it has done that only with
+the simulated adapter. Nothing reads or writes a drive's flash yet.
 
-Next comes the X360USB PRO over WebUSB, then the functions for flashing Lite-On drives, then BenQ,
-Samsung and Hitachi, then the rest of JungleFlasher.
+Next come the functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, then the rest of
+JungleFlasher.
+
+The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
+and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from
+the X360USB picture on the DVDKey 32 and MTK Flash 32 tabs, and from the "..." button beside an empty I/O
+Port box.) After that the app finds it by itself whenever it is plugged in. On Windows, Chrome can reach
+the adapter only with the WinUSB driver (Zadig), which desktop JungleFlasher can't use.
 
 ## Drives
 
@@ -82,8 +90,10 @@ npm test           # unit tests
 npm run build      # static site in dist/
 ```
 
-From phase 2 of the plan on, `npm run dev` with `?mock=liteon-phat` (or another simulated drive) in the
-URL will run the app against a simulated X360USB PRO, without hardware.
+With `?mock=liteon-phat` in the URL the app runs against a simulated X360USB PRO, without hardware. The
+other simulated drives are `liteon-slim`, `liteon-slim2`, `benq`, `samsung`, `hitachi`, `hitachi-79`,
+`hdd` and `no-drive`; add `&adapter=badass` (or `both`) for the Bad Ass, and `&granted=0` to start as if
+the adapter had never been picked.
 
 The UI layouts and images under `src/generated/` are generated from the decompilation by `npm run gen`
 (it needs a checkout of JungleFlasherDecomp next to this repository, on its `vs2010` branch, or its

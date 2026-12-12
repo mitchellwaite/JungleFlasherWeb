@@ -2,11 +2,12 @@
 
 import { MessageBoxButtons, MessageBoxIcon } from '../forms/core';
 import { MessageBox } from '../forms/messagebox';
+import { usbBackend } from '../usb/device';
 
 /** What this browser lacks, in words for the user. */
 export function missingApis(): string[] {
   const missing: string[] = [];
-  if (!('usb' in navigator)) missing.push('WebUSB, to reach the X360USB PRO');
+  if (usbBackend() === null) missing.push('WebUSB, to reach the X360USB PRO');
   if (!('showDirectoryPicker' in window)) missing.push('the File System Access API, for the working folder');
   if (typeof indexedDB === 'undefined') missing.push('IndexedDB, for the key database');
   return missing;

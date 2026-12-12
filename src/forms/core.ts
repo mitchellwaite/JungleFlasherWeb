@@ -24,6 +24,31 @@ export function reportError(error: unknown): void {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Application
+
+let doEventsChannel: MessageChannel | null = null;
+const doEventsWaiting: (() => void)[] = [];
+
+export const Application = {
+  /**
+   * `await Application.DoEvents()` where the original calls Application::DoEvents(): ends the task, so the
+   * page paints and handles input, and goes on in the next one. A MessageChannel message, not a timer: a
+   * hidden tab throttles timers, not messages.
+   */
+  DoEvents(): Promise<void> {
+    if (!doEventsChannel) {
+      doEventsChannel = new MessageChannel();
+      doEventsChannel.port1.onmessage = () => doEventsWaiting.shift()?.();
+    }
+    const channel = doEventsChannel;
+    return new Promise((resolve) => {
+      doEventsWaiting.push(resolve);
+      channel.port2.postMessage(null);
+    });
+  },
+};
+
+// ---------------------------------------------------------------------------------------------------
 // Events
 
 export class EventArgs {

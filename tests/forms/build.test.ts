@@ -3,7 +3,7 @@
 // control, each event exists, and the components land on the form typed by the design.
 
 import { describe, expect, it } from 'vitest';
-import { Form1 } from '../../src/app/form1';
+import { Form1 } from '../../src/app/index';
 import { Common_Barcode } from '../../src/dialogs/commonBarcode';
 import { DataBaseView } from '../../src/dialogs/dataBaseView';
 import { DumpFile } from '../../src/dialogs/dumpFile';

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { asctime, Form1, sessionHeader } from '../../src/app/form1';
+import { asctime, Form1, sessionHeader } from '../../src/app/index';
 import { CheckState } from '../../src/forms/core';
 import { toAnsi } from '../../src/storage/folders';
 import { Registry } from '../../src/storage/registry';

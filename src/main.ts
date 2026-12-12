@@ -1,12 +1,13 @@
 import './forms/theme.css';
 import { reportMissingApis } from './app/browser';
-import { Form1 } from './app/form1';
+import { Form1 } from './app/index';
 import { APP_TITLE } from './app/title';
 import {
   CancelEventArgs,
   EventArgs,
   MessageBoxButtons,
   MessageBoxIcon,
+  reportError,
   setErrorReporter,
 } from './forms/core';
 import { blockStrayDrops, type Form } from './forms/form';
@@ -20,6 +21,7 @@ import { Job_history } from './dialogs/jobHistory';
 import { KeyCR } from './dialogs/keyCr';
 import { ProjectName } from './dialogs/projectName';
 import { WorkingFolder } from './dialogs/workingFolder';
+import { setUsbBackend } from './usb/device';
 
 /** `?dialog=FreeKey` opens a dialog over the main window once it is up: for checking the forms' looks. */
 const DIALOGS: Record<string, () => Form> = {
@@ -41,6 +43,20 @@ setErrorReporter((error) => {
   void MessageBox.Show(message, APP_TITLE, MessageBoxButtons.OK, MessageBoxIcon.Hand);
 });
 
+// `?mock=liteon-phat` (or another profile: usb/sim) replaces WebUSB with a simulated adapter and drive, for
+// trying the app without hardware; `window.jfSim` holds it for the console.
+const params = new URLSearchParams(location.search);
+if (params.has('mock')) {
+  try {
+    const { createMockBackend } = await import('./usb/sim');
+    const mock = createMockBackend(params);
+    setUsbBackend(mock.backend);
+    (window as unknown as { jfSim?: unknown }).jfSim = mock;
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 const form = new Form1();
 form.Text = APP_TITLE;
 document.title = APP_TITLE;
@@ -59,6 +75,6 @@ window.addEventListener('pagehide', () => {
 });
 
 await form.showMain();
-const dialog = new URLSearchParams(location.search).get('dialog');
+const dialog = params.get('dialog');
 if (dialog && DIALOGS[dialog]) await DIALOGS[dialog]().ShowDialog(form);
 await reportMissingApis();
