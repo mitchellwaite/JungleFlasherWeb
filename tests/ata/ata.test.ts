@@ -66,6 +66,12 @@ class FakeAdapter implements UsbDeviceLike {
   releaseInterface(): Promise<void> {
     return Promise.resolve();
   }
+  controlTransferIn(): Promise<USBInTransferResult> {
+    return Promise.resolve({ status: 'stall' });
+  }
+  controlTransferOut(): Promise<USBOutTransferResult> {
+    return Promise.resolve({ bytesWritten: 0, status: 'stall' });
+  }
 
   private regValue(reg: number): number {
     const queue = this.regs[reg];

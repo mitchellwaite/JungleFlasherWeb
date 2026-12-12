@@ -32,10 +32,12 @@ import {
 } from '../storage/folders';
 import { Registry } from '../storage/registry';
 import { sleep } from '../time';
+import { convertToInt } from './convert';
 import { usbState } from '../ata/ata';
-import { usbBackend } from '../usb/device';
+import { usbBackend, type UsbDeviceLike } from '../usb/device';
+import type { Pl2303 } from '../usb/pl2303';
 import { openFileDialog, openTextWindow } from './files';
-import { AtaChannelInfo } from './structs';
+import { AtaChannelInfo, CommPortInfo, isKitDevice } from './structs';
 import { APP_TITLE } from './title';
 
 /** asctime(localtime(now)) as the C runtime writes it, without its "\n": "Sat Dec 12 09:05:03 2026". */
@@ -56,7 +58,6 @@ const NO_PC_PORTS = "Not in the web version: a browser can't reach the PC's own 
 const USB_ONLY = 'Always on in the web version: drives are reached through the X360USB PRO.';
 const NO_WIN_API = "Not in the web version: a browser can't reach drives through Windows. Port I/O is used.";
 const NO_DRIVE_LETTERS = "Not in the web version: a browser can't reach drives by drive letter.";
-const NO_COM_PORTS = "Not in the web version: a browser can't open COM ports.";
 
 export class Form1 extends FormOf(design) {
   // Form1.h's fields (the ones phase 1 uses).
@@ -86,6 +87,34 @@ export class Form1 extends FormOf(design) {
   selectedIoPortIndex = 0;
   /** The I/O ports the three combo boxes list (AtaChannelInfo channelList[32]). */
   channelList: AtaChannelInfo[] = Array.from({ length: 32 }, () => new AtaChannelInfo());
+  // The kits (Form1.h; kits.ts): the CK3i, and the CK3 Pro ("CK3-CP").
+  /** devinst.cpp's usbDeviceList[20]: the kits found, as comPortComboBox lists them. */
+  usbDeviceList: CommPortInfo[] = Array.from({ length: 20 }, () => new CommPortInfo());
+  /** The CK3i's open PL2303 (OpenCk3iPort .. CloseCk3iPort); null for the original's 0. */
+  ck3iPortHandle: Pl2303 | null = null;
+  /** Not in the original: OpenCk3iPort failed, so ck3iPortHandle is the original's INVALID_HANDLE_VALUE. */
+  ck3iPortInvalid = false;
+  /** The CK3 Pro's LCD controller, open from ConnectCk3cp to DisconnectCk3cp. */
+  ck3cpPortHandle: Pl2303 | null = null;
+  ck3cpFound = 0;
+  ck3cpPortName = '';
+  ck3cpLine1 = '';
+  ck3cpLine2 = '';
+  ck3cpShownLine1 = '';
+  ck3cpShownLine2 = '';
+  ck3cpMenuLevel = 0;
+  ck3cpMenuIndex = 0;
+  ck3cpSubMenuIndex = 0;
+  ck3cpContrast = '';
+  ck3cpBacklight = '';
+  ck3cpDisplayThreadRunning = 0;
+  ck3cpButtonThreadRunning = 0;
+  /** Not in the original (its two threads): the loops' tasks, and the flag that ends them. */
+  ck3cpButtonTask: Promise<void> | null = null;
+  ck3cpDisplayTask: Promise<void> | null = null;
+  ck3cpStopLoops = false;
+  /** Not in the original: the one reader of the CK3 Pro's bulk IN at a time (the button loop, or a reply awaited). */
+  ck3cpReadChain: Promise<void> = Promise.resolve();
   // What the key database says of the drive (phase 8).
   keyDbKeyText = '';
   keyDbRecordIndex = '';
@@ -121,6 +150,15 @@ export class Form1 extends FormOf(design) {
         void this.chooseX360UsbDevice();
       });
     }
+    // Not in the original: likewise a kit is offered only once picked in the browser's list. While
+    // comPortComboBox lists none, a click on it opens that list (kits.ts).
+    this.mainToolTip.SetToolTip(
+      this.comPortComboBox,
+      "Click to choose the CK3i or CK3 Pro in the browser's list (needed once).",
+    );
+    this.comPortComboBox.Click.add(() => {
+      void this.comPortComboBox_Click();
+    });
   }
 
   #operations: Promise<void> = Promise.resolve();
@@ -359,6 +397,12 @@ export class Form1 extends FormOf(design) {
     const usb = usbBackend();
     usb?.addEventListener('connect', () => void this.runOperation(() => this.WndProc()));
     usb?.addEventListener('disconnect', () => void this.runOperation(() => this.WndProc()));
+    // Not in the original (it never calls RescanComPortsSilently): a kit attached or detached rescans the list.
+    const kitChanged = (device: UsbDeviceLike): void => {
+      if (isKitDevice(device)) void this.runOperation(() => this.RescanComPortsSilently());
+    };
+    usb?.addEventListener('connect', kitChanged);
+    usb?.addEventListener('disconnect', kitChanged);
     await this.runOperation(async () => {
       // Not in the original: the browser's list of USB devices, when no adapter the page may use is attached.
       await this.askForX360UsbDevice();
@@ -412,8 +456,46 @@ export class Form1 extends FormOf(design) {
       }
     });
     if (doCom === '1') {
-      // EnumerateComPorts finds none: a browser has no COM ports (decision 5).
-      this.logTextBox.AppendText('Found 0 Com Ports.' + '\r\n');
+      // Run as an operation, after the adapter part: ConnectCk3cp and the kit's first requests are in it.
+      await this.runOperation(async () => {
+        // Not in the original: the browser's list of USB devices, when a kit was selected at the last close
+        // (COMPort is 0 or more) and no kit the page may use is attached.
+        // (Convert::ToInt16 of text that isn't a number throws in the original's tests below, as here.)
+        if (Number(this.savedComPortIndex) >= 0) await this.askForKitDevice();
+        if (await this.EnumerateComPorts()) {
+          this.logTextBox.AppendText(`Found ${this.comPortComboBox.Items.Count} Com Ports.`);
+          if (convertToInt(this.savedComPortIndex) === -1 && this.comPortComboBox.Items.Count > 0) {
+            this.comPortComboBox.SelectedIndex = 0;
+            await this.UpdateComDeviceInfo();
+          } else if (convertToInt(this.savedComPortIndex) > this.comPortComboBox.Items.Count - 1) {
+            this.comPortComboBox.SelectedIndex = 0;
+            await this.UpdateComDeviceInfo();
+          } else {
+            this.comPortComboBox.SelectedIndex = 0;
+            this.comPortComboBox.SelectedIndex = convertToInt(this.savedComPortIndex);
+          }
+          for (let i = 0; i < this.comPortComboBox.Items.Count; i++) {
+            if (this.usbDeviceList[i]?.type === 7) {
+              this.ck3cpFound = 1;
+              this.ck3cpPortName = this.usbDeviceList[i]?.portName ?? '';
+              this.logTextBox.AppendText(
+                '\r\n' + 'CK3-CP Found on ' + (this.usbDeviceList[i]?.portName ?? '') + ': Connecting...',
+              );
+              await this.ConnectCk3cp();
+            }
+          }
+          this.logTextBox.AppendText('\r\n');
+          const selected = this.usbDeviceList[this.comPortComboBox.SelectedIndex];
+          if (selected?.type === 6 && this.kitFunctionsCheckBox.CheckState === CheckState.Checked)
+            await this.SetCk3cpMode(0x11);
+          // Phase 10: the Xtractor 2 (type 8, "xt2: Enabled"), which is never assigned yet.
+          if (
+            this.kitFunctionsCheckBox.Enabled === true &&
+            this.kitFunctionsCheckBox.CheckState === CheckState.Checked
+          )
+            await this.ShowTrayPowerControls();
+        } else this.logTextBox.AppendText('Found 0 Com Ports.' + '\r\n');
+      });
     }
     // Phase 4: AllocateSlotBuffers.
     // JungleFlasherWeb change (the user's decision of 2026-12-12, docs/PLAN.md decision 9): a browser has no
@@ -512,13 +594,6 @@ export class Form1 extends FormOf(design) {
       this.scanHardwareButton,
       this.usModeBButton,
     );
-    disable(
-      NO_COM_PORTS,
-      this.comPortComboBox,
-      this.refreshComPortsButton,
-      this.kitFunctionsCheckBox,
-      this.ck3iGroupBox,
-    );
     this.UpdateTransferMethodOptions();
   }
 
@@ -552,7 +627,15 @@ export class Form1 extends FormOf(design) {
     key.SetValue('ioport', String(this.ioPortComboBox.SelectedIndex));
     key.SetValue('COMPort', String(this.comPortComboBox.SelectedIndex));
     key.Close();
-    // Dropped: the CK3 kits (COM ports, decision 5).
+    if (this.ck3cpDisplayThreadRunning === 1 || this.ck3cpButtonThreadRunning !== 0)
+      await this.DisconnectCk3cp();
+    // usbDeviceList[sel] with sel = -1 reads memory before the array in the original: no kit here.
+    const sel = this.comPortComboBox.SelectedIndex;
+    if (this.usbDeviceList[sel]?.type === 9 && this.kitFunctionsCheckBox.CheckState === CheckState.Checked) {
+      await this.OpenCk3iPort();
+      await this.DisableCk3i();
+      await this.CloseCk3iPort();
+    }
     // The session log is in jf.log already (SessionLogFile); without a working folder the original asked
     // for a file with a SaveFileDialog, which a closing page can't show.
     await this.sessionLog.flush();
@@ -560,7 +643,8 @@ export class Form1 extends FormOf(design) {
 
   // Form1_Closing
   Form1_Closing(): void {
-    // Dropped: the Xtractor switch's COM port and the port I/O driver.
+    // Dropped: the Xtractor switch's COM port and the port I/O driver. The kits' DisconnectCk3cp and DisableCk3i
+    // are in SaveSettingsAndSessionLog, which Form1_Closed starts: a closing page can't wait for them either.
     // A closing page can't wait: the original's calls run un-awaited, as a best effort. This is the only
     // place command 01 (release the drive to Windows) is sent (CLAUDE.md).
     if (usbState.proFound === 1) {

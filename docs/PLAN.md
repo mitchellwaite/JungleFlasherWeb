@@ -15,8 +15,8 @@ commit `4f52a63`.
 |---|---|---|
 | 0 | Scaffold, generators | done (2026-12-12) |
 | 1 | The UI: every form, static, plus the behaviour that needs no drive | done but the fidelity check (2026-12-12) |
-| 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | done on the simulator; the hardware check is left (2026-12-12) |
-| 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | not started |
+| 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | done; its hardware check passes in `npm run test:hw` (2026-12-12) |
+| 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | done on the simulator and with the CK3i (2026-12-12); the user's look at the tray, and the CK3 Pro on hardware, are left |
 | 4 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | not started |
 | 5 | BenQ VAD6038: unlock, dump, spoof, write | not started |
 | 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | not started |
@@ -472,6 +472,30 @@ Reads first, then the power and tray, with the user present the first time:
 3. Power off and on, and the tray, do what JungleFlasher's buttons say, seen through the X360USB PRO:
    the drive stops answering and comes back, and it reports the tray's state.
 
+**Settled on 2026-12-12** (the user's CK3i on WinUSB, an X360USB PRO, a PLDS DG-16D2S rev 0251 with no
+disc; `npm run test:hw` and diagnostics run through node-usb):
+
+1. **The descriptors:** bMaxPacketSize0 64, bcdDevice 0400, manufacturer "Prolific Technology Inc. " (byte
+   50 is 0x20), product "XECUTER CK3i" padded with NULs to 30 characters (byte 46 is 0), no serial
+   number; interrupt IN 1, bulk OUT 2 and bulk IN 3. So the driver took the chip for type 3 or above and
+   answered `0x222098`: desktop JungleFlasher read the real register. `C0 01 8D8D` answers one byte, not
+   two (`PortioQuery98` keeps byte 0, so that is enough).
+2. **The init at open** can't be seen without Prolific's driver, and the WebUSB route doesn't need it:
+   the app sends no init at open (`CK3I_INIT_ON_OPEN = false` in `app/kits.ts`), register 1 keeps GP1's
+   output enable from one open to the next, and the tray works with `EnableCk3i`'s one write of it.
+3. **Power** is bit 1 of register 0x0D, **whatever bit 0 says**: 2 and 3 have the drive off (every ATA
+   register reads 0x80 through the adapter), 0 and 1 on (the ATAPI signature 14 EB, status 00). Bit 0
+   showed no effect. So the kit's resting value, 3 (what `DisableCk3i` leaves, and what this CK3i held
+   when first read), has the drive off: `EnableCk3i` (0x00) is what switches it on, and closing
+   JungleFlasher (or this page) with Kit Functions on switches it off. The drive is identified again
+   1.1 to 1.2 s after a short power cycle (25 cycles), but 19.5 s after 5 minutes off and more than 30 s
+   after hours off. The first command after power on gets a unit attention (06/29/00).
+4. **The tray:** with GP1's output enabled, bit 0x80 set opens it and clear closes it. This drive can't
+   report the tray's position (no MECHANISM STATUS or GET EVENT STATUS NOTIFICATION; "medium not
+   present" is 3A/00 open or closed), but after each close it reports "becoming ready" (02/04/01) for 3
+   to 5 s while it checks for a disc, which only a tray that opened and closed makes. After each tray
+   command the first TEST UNIT READY gets 05/81/00. The user is to confirm by eye that the tray moves.
+
 ### 3c. The kit functions
 
 Ported from Form1.h, with each kit's log lines and `kitStatusLabel` texts:
@@ -500,21 +524,43 @@ Ported from Form1.h, with each kit's log lines and `kitStatusLabel` texts:
 - **On exit.** `SaveSettingsAndSessionLog`'s `DisconnectCk3cp` and `DisableCk3i` run on `pagehide`,
   best effort, as `01` does for the adapter.
 
-Differences from the original, to decide with the user before porting:
+Differences from the original (`app/kits.ts`; the first two decided with the user on 2026-12-12):
 
-- A kit, like the adapter, is offered only once the user has picked it in the browser's chooser.
-  Proposed: while `comPortComboBox` lists no kit, clicking it opens the chooser, filtered on the kits'
-  IDs, as the Refresh buttons do for the adapter.
-- There are no COM port names. Proposed: list each kit by its USB product string (the CK3i's is
-  "XECUTER CK3i") where the original lists `COM11`.
+- **The browser's chooser.** A kit, like the adapter, is offered only once the user has picked it in
+  the browser's list. While `comPortComboBox` lists no kit, clicking it or its Refresh button opens the
+  list, filtered on the kits' IDs. At startup, when a kit was selected at the last close (`COMPort` 0
+  or more) and none the page may use is attached, a box says so and its OK opens the list.
+- **Names.** There are no COM port names: a kit is listed under a short fixed name from its USB ID
+  ("CK3i", "CK3 Pro", "CK3 Pro LCD", "PL2303"; a second of a name gets " 2") where the original lists
+  `COM11`. `comPortDeviceNameLabel` shows the USB product string. Without the hub's topology, a kind-4
+  PL2303 is the CK3 Pro's second port (kind 6) when a CK3 Pro LCD is listed.
+- **Queued handlers.** `comPortComboBox_SelectedIndexChanged` and `kitFunctionsCheckBox_CheckedChanged`
+  open the CK3i, on the original's UI thread. Here what opens it is queued with `runOperation`, as
+  `ioPortComboBox_SelectedIndexChanged` is: run at once, the hardware tests showed it opening the CK3i
+  while an operation had it open, each closing the other's handle ("Failed to open com port CK3i").
+  `comPortComboBox`'s handler still sets the labels and `kitFunctionsCheckBox.Enabled` at once, since
+  `Form1_Load` reads `Enabled` right after setting the selection, and queues the rest of
+  `UpdateComDeviceInfo` (on the DVDKey 32 tab); a selection change while that waits joins it.
+- **Opens.** `OpenCk3iPort` closes a handle still open before opening (the original leaks it). A timed-out
+  request closes the port (`usb/pl2303.ts`), and the next `OpenCk3iPort` opens it again.
+- **The CK3 Pro.** Its threads are async loops: the button loop waits with a 200 ms read. A reply read
+  from the LCD (firmware version, backlight, contrast) takes a read lock so the loop can't consume it,
+  and drops unread bytes first. `ConnectCk3cp` runs at startup only, as in the original, so a CK3 Pro
+  picked later is listed but its LCD connects at the next load. The LCD's title is "JungleFlasherWeb" and
+  the version. Menu entries that start later phases' operations are comments naming them.
+- **Not ported:** the Xtractors' and the Lizard's kinds (2, 3, 8, 20; phase 10), the `XT2` registry
+  value, kind 10's modem texts and `EnumerateUsbDevices`. `RescanComPortsSilently`, never called in the
+  original, runs when a kit is attached, detached or picked.
+- **On exit.** `DisconnectCk3cp` and `DisableCk3i` run from `SaveSettingsAndSessionLog` when the page
+  closes, without waiting: a closing page can't. `DisableCk3i` switches the drive off (3b).
 
 ### 3d. Automated hardware tests
 
-- **A Node backend** for `UsbBackend`: the `usb` package (node-usb, libusb 1.0, prebuilt for Windows),
-  whose `WebUSB` class implements `navigator.usb` (`new WebUSB({ allowAllDevices: true })`, no
-  chooser). On Windows it uses WinUSB, the driver Chrome needs, so the devices stay on one driver.
-  Node and a browser can't hold a device at the same time: close the page first. This adds a dev
-  dependency with a native module, which needs the user's approval when this phase starts.
+- **A Node backend** for `UsbBackend` (`tests/hardware/backend.ts`): the `usb` package (node-usb 3.3, a
+  rewrite on nusb; a dev dependency, approved by the user on 2026-12-12), whose `usb` export is
+  WebUSB-shaped and lists every device with no chooser. On Windows it uses WinUSB, the driver Chrome
+  needs, so the devices stay on one driver. Node and a browser can't hold a device at the same time:
+  close the page first. A control transfer fails ("invalid state") until the interface is claimed.
 - **`npm run test:hw`** (`vitest.hardware.config.ts`, `tests/hardware/**/*.hw.test.ts`) is not part of
   `npm test` and skips cleanly when no adapter is attached. The flow tests run Form1 under happy-dom as
   `tests/app` does, with the node-usb backend in place of the simulator and real time. Logs are kept
@@ -527,12 +573,22 @@ Differences from the original, to decide with the user before porting:
   register round-trip time); 3b's CK3i checks; a soak run of N kit power cycles, each followed by the
   drive's detection, unattended.
 
+**Built** (`tests/hardware/README.md`): `adapter.hw.test.ts` and `ck3i.hw.test.ts` (read-only),
+`kit-power.hw.test.ts` (`JF_HW_KIT=1`: power off and on, then the tray, through Form1's hooks) and
+`soak.hw.test.ts` (`JF_HW_SOAK=N` power cycles). `JF_HW_DRIVE` names the drive, `JF_HW_LOGS` the log
+folder (default: the temp folder), and `JF_HW_NO_DEVICES=1` is a dry run that must skip everything. A file
+skips when its device is absent and fails, saying why, when it is attached but can't be opened. When no
+drive is shown and a CK3i holds the drive's power off, the adapter test says so. On 2026-12-12 all 9
+tests passed, twice in a row; a register round trip takes 0.2 ms; the soak's 20 cycles took 1.10 to
+1.17 s each.
+
 ### Done when
 
 - **On the simulator:** every kit function, button, menu item and hook, with the original's log lines
   and status texts; the CK3 Pro's LCD lines and buttons; tests for each.
 - **On hardware**, with the user's X360USB PRO, CK3i and a drive: 3b settled, phase 2's hardware check
-  passing in `npm run test:hw`, and the soak run passing unattended.
+  passing in `npm run test:hw`, and the soak run passing unattended. Done on 2026-12-12, but for the
+  user's look at the tray.
 - **The CK3 Pro** on the simulator, and on hardware once one is available.
 
 ## Phase 4: Lite-On flashing

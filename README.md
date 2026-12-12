@@ -13,16 +13,17 @@ to drives only through a USB adapter that gives register-level ("PortIO mode") a
 
 ## Status
 
-Phases 0 to 2 of [docs/PLAN.md](docs/PLAN.md) are done, except for the side-by-side screenshot
-comparison with the original and the first run on a real adapter. The app shows JungleFlasher's window,
-its four tabs and nine dialogs in Windows XP's Luna look, with its settings, log, working folder and
-shortcuts. It finds the X360USB PRO (or Bad Ass) over WebUSB, lists it as an I/O port and identifies the
-drive behind it (vendor, model, firmware, make) as JungleFlasher does; so far it has done that only with
-the simulated adapter. Nothing reads or writes a drive's flash yet.
+Phases 0 to 3 of [docs/PLAN.md](docs/PLAN.md) are done, except for the side-by-side screenshot
+comparison with the original. The app shows JungleFlasher's window, its four tabs and nine dialogs in
+Windows XP's Luna look, with its settings, log, working folder and shortcuts. It finds the X360USB PRO
+(or Bad Ass) over WebUSB, lists it as an I/O port and identifies the drive behind it (vendor, model,
+firmware, make) as JungleFlasher does, tested with a real X360USB PRO and a Lite-On DG-16D2S. Xecuter's
+CK3i switches the drive's power and opens and closes its tray from the CK3i buttons and the kit menu,
+tested with a real CK3i; the CK3 Pro's LCD and buttons work on the simulator, and wait for a real one.
+Nothing reads or writes a drive's flash yet.
 
-Next comes Xecuter's CK3i and CK3 Pro, which switch the drive's power and tray, and with them tests
-that run the app against a real drive unattended. Then come the functions for flashing Lite-On drives,
-then BenQ, Samsung and Hitachi, then the rest of JungleFlasher.
+Next come the functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, then the rest of
+JungleFlasher.
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from
@@ -43,9 +44,14 @@ All the drives JungleFlasher flashes, through the adapter:
 
 - **Xecuter X360USB PRO** (USB `11D4:8333`), and its sibling the X360USB "Bad Ass" (`11D4:8337`), which
   JungleFlasher drives with the same protocol.
-- **Xecuter CK3i** (`11D4:8339`) and **CK3 Pro** (`11D4:832E`), for the drive's power and tray (planned,
-  next). Both are Prolific PL2303 chips that go on the WinUSB driver (Zadig), like the adapter; Xecuter's
-  own drivers for them don't install on 64-bit Windows 10.
+- **Xecuter CK3i** (`11D4:8339`) and **CK3 Pro** (`11D4:832E` and `11D4:832F`), for the drive's power
+  and tray. Both are Prolific PL2303 chips that go on the WinUSB driver (Zadig), like the adapter;
+  Xecuter's own drivers for them don't install on 64-bit Windows 10. As with the adapter, the browser
+  must be told the page may use the kit: click the empty COM port box (or its Refresh button) on the
+  DVDKey 32 tab and pick the kit in the browser's list. It is then listed by name ("CK3i", "CK3 Pro").
+  Tick Kit Functions to use it. Note that a CK3i at rest keeps the drive switched off: the drive comes on
+  when Kit Functions is ticked, and goes off again when the page closes with it ticked, as with desktop
+  JungleFlasher.
 
 Not supported, because a browser cannot reach them: drives on a PC's own SATA/IDE controller (the
 original's port I/O kernel driver), drives through Windows drive letters (WinAPI mode), and generic USB
@@ -92,12 +98,15 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # unit tests
 npm run build      # static site in dist/
+npm run test:hw    # tests against the real adapter, CK3i and drive (tests/hardware/README.md)
 ```
 
 With `?mock=liteon-phat` in the URL the app runs against a simulated X360USB PRO, without hardware. The
 other simulated drives are `liteon-slim`, `liteon-slim2`, `benq`, `samsung`, `hitachi`, `hitachi-79`,
 `hdd` and `no-drive`; add `&adapter=badass` (or `both`) for the Bad Ass, and `&granted=0` to start as if
-the adapter had never been picked.
+the adapter had never been picked. `&kit=ck3i`, `ck3pro` or `both` adds simulated kits wired to the drive
+(`&kitgranted=0`: not yet picked); `jfSim.kits.ck3proLcd.pressButton(n)` in the console presses the CK3
+Pro's buttons.
 
 The UI layouts and images under `src/generated/` are generated from the decompilation by `npm run gen`
 (it needs a checkout of JungleFlasherDecomp next to this repository, on its `vs2010` branch, or its

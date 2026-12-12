@@ -58,6 +58,12 @@ class FakeDevice implements UsbDeviceLike {
     if (this.hang) return this.hung();
     return Promise.resolve({ status: 'ok', bytesWritten: data.byteLength });
   }
+  controlTransferIn(): Promise<USBInTransferResult> {
+    return Promise.resolve({ status: 'stall' });
+  }
+  controlTransferOut(): Promise<USBOutTransferResult> {
+    return Promise.resolve({ bytesWritten: 0, status: 'stall' });
+  }
   transferIn(ep: number, length: number): Promise<USBInTransferResult> {
     this.log.push(`in ${ep} ${length}`);
     if (this.hang) return this.hung();

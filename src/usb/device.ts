@@ -16,6 +16,9 @@ export const X360USB_FILTERS: USBDeviceFilter[] = [
 export interface UsbDeviceLike {
   readonly vendorId: number;
   readonly productId: number;
+  /** The string descriptors, when the device has them (WebUSB reads them without opening the device). */
+  readonly manufacturerName?: string | null | undefined;
+  readonly productName?: string | null | undefined;
   readonly opened: boolean;
   open(): Promise<void>;
   close(): Promise<void>;
@@ -24,6 +27,9 @@ export interface UsbDeviceLike {
   releaseInterface(interfaceNumber: number): Promise<void>;
   transferOut(endpointNumber: number, data: BufferSource): Promise<USBOutTransferResult>;
   transferIn(endpointNumber: number, length: number): Promise<USBInTransferResult>;
+  /** Control transfers on endpoint 0 (the PL2303's vendor requests: usb/pl2303.ts). */
+  controlTransferIn(setup: USBControlTransferParameters, length: number): Promise<USBInTransferResult>;
+  controlTransferOut(setup: USBControlTransferParameters, data?: BufferSource): Promise<USBOutTransferResult>;
 }
 
 export type UsbConnectionListener = (device: UsbDeviceLike) => void;

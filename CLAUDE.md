@@ -51,11 +51,13 @@ src/
                      GroupBox, TabControl, ComboBox, ListBox, PictureBox, LinkLabel, DataGrid,
                      ContextMenu, ToolTip, Form (modal dialogs), MessageBox, Application.DoEvents
   app/               Form1: form1.ts (the class, its state, load and menus), ports.ts (the adapter,
-                     WndProc, the port list), drives.ts (drive detection), later one module per tab;
+                     WndProc, the port list), drives.ts (drive detection), kits.ts (the CK3i and CK3 Pro:
+                     the kit list, power and tray hooks, the LCD menu), later one module per tab;
                      index.ts loads them all
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
-                     over it: timeouts, the request lock), sim/ (the simulated adapter and drives)
+                     over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver
+                     requests, the CK3i's Portio* IOCTLs), sim/ (the simulated adapter, drives and kits)
   ata/               ata.ts: ata.cpp (register access, ATA and ATAPI PIO commands, its USB layer)
   drives/            vendor protocols: liteon/, benq/, samsung/, hitachi/
   firmware/          image parsing, spoofing, checksums, the genuine-firmware hashes
@@ -65,7 +67,7 @@ src/
                      forms/design.ts), res/<Form>/ (the .resx images they import), later data tables
 tools/               gen.ts (npm run gen): designer.ts, resx.ts and emit.ts turn the decompilation's
                      forms into src/generated
-tests/               Vitest
+tests/               Vitest; tests/hardware/ is `npm run test:hw` (real devices from Node, not in npm test)
 docs/PLAN.md         the plan and its status
 ```
 
@@ -159,6 +161,8 @@ docs/PLAN.md         the plan and its status
 npm install
 npm run dev           # Vite dev server, http://localhost:5173 (from phase 2: ?mock=liteon-phat, a simulated drive)
 npm test              # Vitest
+npm run test:hw       # the hardware tests (tests/hardware/README.md): close the page first; JF_HW_KIT=1 adds
+                      # the CK3i's power and tray, JF_HW_SOAK=N power cycles, JF_HW_NO_DEVICES=1 a dry run
 npm run typecheck     # tsc on tsconfig.json (src) and tsconfig.node.json (tools, tests)
 npm run lint          # ESLint
 npm run format        # Prettier (format:check to check only; src/generated and *.md are left alone)

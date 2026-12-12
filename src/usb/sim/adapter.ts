@@ -224,6 +224,24 @@ export class SimX360Device implements UsbDeviceLike {
     return new Promise((resolve, reject) => this.waiters.push({ length, resolve, reject }));
   }
 
+  /** The adapter has no vendor control requests JungleFlasher uses: every one stalls. */
+  controlTransferIn(_setup: USBControlTransferParameters, _length: number): Promise<USBInTransferResult> {
+    if (!this.attached) return Promise.reject(domError('The device was disconnected.', 'NotFoundError'));
+    if (!this.isOpen)
+      return Promise.reject(domError('The device must be opened first.', 'InvalidStateError'));
+    return Promise.resolve({ status: 'stall' });
+  }
+
+  controlTransferOut(
+    _setup: USBControlTransferParameters,
+    _data?: BufferSource,
+  ): Promise<USBOutTransferResult> {
+    if (!this.attached) return Promise.reject(domError('The device was disconnected.', 'NotFoundError'));
+    if (!this.isOpen)
+      return Promise.reject(domError('The device must be opened first.', 'InvalidStateError'));
+    return Promise.resolve({ bytesWritten: 0, status: 'stall' });
+  }
+
   // ---- the protocol ----
 
   private record(direction: PacketLogEntry['direction'], data: Uint8Array, fault?: FaultKind): void {

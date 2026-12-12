@@ -33,6 +33,8 @@ export interface SimDriveOptions {
   busyMs?: number | Readonly<Record<number, number>>;
   /** While set (for example 0x72), status reads return it and commands are ignored (vendor mode). */
   vendorStatus?: number | null;
+  /** How long the drive stays busy after power comes on (a reset), in ms. Default 0. */
+  powerUpMs?: number;
 }
 
 type CdbResult =
@@ -70,6 +72,12 @@ export class SimDrive {
   busyMs: number | Readonly<Record<number, number>>;
   /** Vendor mode: the status the drive shows instead of its own (phase 4 adds the vendor protocol). */
   vendorStatus: number | null;
+  /** How long BSY is held after power comes on. */
+  powerUpMs: number;
+  /** Drive power (a kit switches it: kits.ts). Off: the drive reads as absent and ignores everything. */
+  private poweredOn = true;
+  /** The tray state, for tests to read (no ATAPI answer reports it). It only moves while powered. */
+  private trayIsOpen = false;
 
   private error = 0;
   private count = 0;
@@ -104,13 +112,60 @@ export class SimDrive {
     this.profile = profile;
     this.busyMs = options.busyMs ?? 0;
     this.vendorStatus = options.vendorStatus ?? null;
+    this.powerUpMs = options.powerUpMs ?? 0;
     this.setSignature();
     this.error = 0x01;
     this.clearSense();
   }
 
+  /** The channel has no drive, or the drive is unpowered (the sim's choice: it reads as the `no-drive` profile). */
   private get absent(): boolean {
-    return this.profile.kind === 'none';
+    return this.profile.kind === 'none' || !this.poweredOn;
+  }
+
+  get powered(): boolean {
+    return this.poweredOn;
+  }
+
+  get trayOpen(): boolean {
+    return this.trayIsOpen;
+  }
+
+  /**
+   * Switch the drive's power. Off: registers read 0xFF, commands are ignored. On (from off): a reset as after a
+   * power cycle: out of vendor mode, any command in progress dropped, the signature and sense reset, busy for
+   * `powerUpMs`. Setting the state it already has does nothing. The tray keeps its position.
+   */
+  setPowered(on: boolean): void {
+    if (on === this.poweredOn) return;
+    this.poweredOn = on;
+    if (!on) return;
+    this.vendorStatus = null;
+    this.resetPending = false;
+    this.phase = 'idle';
+    this.cdbFill = 0;
+    this.inData = new Uint8Array(0);
+    this.inPos = 0;
+    this.outTotal = new Uint8Array(0);
+    this.outPos = 0;
+    this.outDone = null;
+    this.block = new Uint8Array(0);
+    this.blockPos = 0;
+    this.device = 0;
+    this.status = 0x50;
+    this.setSignature();
+    this.error = 0x01;
+    this.clearSense();
+    this.busyUntil = this.powerUpMs > 0 ? timeGetTime() + this.powerUpMs : 0;
+  }
+
+  /** Open the tray; nothing happens while the drive is unpowered. */
+  openTray(): void {
+    if (this.poweredOn) this.trayIsOpen = true;
+  }
+
+  closeTray(): void {
+    if (this.poweredOn) this.trayIsOpen = false;
   }
 
   private get atapi(): boolean {

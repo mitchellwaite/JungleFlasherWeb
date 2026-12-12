@@ -79,7 +79,10 @@ describe('Form1', () => {
     expect(form.keyUsbOnlyCheckBox.Enabled).toBe(false);
     expect(form.useWinApiRadioButton.Enabled).toBe(false);
     expect(form.usePortIoRadioButton.Checked).toBe(true);
-    expect(form.mainToolTip.GetToolTip(form.comPortComboBox)).toMatch(/COM ports/);
+    // The kit controls are the original's now (kits.ts): enabled, with the combo box's chooser tip.
+    expect(form.comPortComboBox.Enabled).toBe(true);
+    expect(form.kitFunctionsCheckBox.Enabled).toBe(true);
+    expect(form.refreshComPortsButton.Enabled).toBe(true);
     // The Port I/O transfer methods follow (UpdateTransferMethodOptions).
     expect(form.modeSelectTransferRadioButton.Enabled).toBe(false);
   });

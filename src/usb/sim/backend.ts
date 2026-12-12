@@ -2,7 +2,14 @@
 // allowed this page, the chooser, and connect/disconnect events (granted devices only, as in the browser).
 
 import type { UsbBackend, UsbConnectionListener, UsbDeviceLike } from '../device';
-import type { SimX360Device } from './adapter';
+
+/** A simulated USB device the backend can attach: the adapter (adapter.ts) and the kits (kits.ts). */
+export interface SimDevice extends UsbDeviceLike {
+  /** Plugged in: closed, nothing queued. */
+  handleAttach(): void;
+  /** Unplugged: pending transfers reject with NotFoundError. */
+  handleDetach(): void;
+}
 
 function matchesFilter(device: UsbDeviceLike, filter: USBDeviceFilter): boolean {
   return (
@@ -12,15 +19,15 @@ function matchesFilter(device: UsbDeviceLike, filter: USBDeviceFilter): boolean 
 }
 
 export class SimUsbBackend implements UsbBackend {
-  private attachedDevices: SimX360Device[] = [];
-  private granted = new Set<SimX360Device>();
+  private attachedDevices: SimDevice[] = [];
+  private granted = new Set<SimDevice>();
   private listeners: Record<'connect' | 'disconnect', UsbConnectionListener[]> = {
     connect: [],
     disconnect: [],
   };
 
   /** Plug a device in. A granted one (the default) raises `connect`; an ungranted one waits for requestDevice. */
-  attach(device: SimX360Device, options: { granted?: boolean } = {}): void {
+  attach(device: SimDevice, options: { granted?: boolean } = {}): void {
     const granted = options.granted ?? true;
     if (!this.attachedDevices.includes(device)) this.attachedDevices.push(device);
     device.handleAttach();
@@ -30,7 +37,7 @@ export class SimUsbBackend implements UsbBackend {
   }
 
   /** Unplug a device: its pending transfers reject with NotFoundError; a granted one raises `disconnect`. */
-  detach(device: SimX360Device): void {
+  detach(device: SimDevice): void {
     if (!this.attachedDevices.includes(device)) return;
     this.attachedDevices = this.attachedDevices.filter((d) => d !== device);
     device.handleDetach();
@@ -38,11 +45,11 @@ export class SimUsbBackend implements UsbBackend {
   }
 
   /** The device is allowed without the chooser (as if the user had picked it on an earlier visit). */
-  grant(device: SimX360Device): void {
+  grant(device: SimDevice): void {
     this.granted.add(device);
   }
 
-  isGranted(device: SimX360Device): boolean {
+  isGranted(device: SimDevice): boolean {
     return this.granted.has(device);
   }
 
@@ -65,7 +72,7 @@ export class SimUsbBackend implements UsbBackend {
     this.listeners[type].push(listener);
   }
 
-  private emit(type: 'connect' | 'disconnect', device: SimX360Device): void {
+  private emit(type: 'connect' | 'disconnect', device: SimDevice): void {
     for (const listener of [...this.listeners[type]]) listener(device);
   }
 }
