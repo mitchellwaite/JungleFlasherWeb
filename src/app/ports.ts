@@ -8,7 +8,14 @@
 // Dropped throughout: the CBT hook that centres a message box on the main window (MessageBox centres itself).
 
 import { usbState } from '../ata/ata';
-import { Application, DialogResult, MessageBoxButtons, MessageBoxIcon, reportError } from '../forms/core';
+import {
+  Application,
+  CheckState,
+  DialogResult,
+  MessageBoxButtons,
+  MessageBoxIcon,
+  reportError,
+} from '../forms/core';
 import { MessageBox } from '../forms/messagebox';
 import { sleep } from '../time';
 import {
@@ -56,6 +63,12 @@ declare module './form1' {
     CloseX360UsbBadAss(): Promise<number>;
     SendX360UsbCommand(command: number): Promise<number>;
     WndProc(): Promise<void>;
+    keyNonIdePortsCheckBox_CheckedChanged(): void;
+    keyViaPortsOnlyCheckBox_CheckedChanged(): void;
+    keyUsbOnlyCheckBox_CheckedChanged(): void;
+    mtkUsbOnlyCheckBox_CheckedChanged(): void;
+    mtkViaPortsOnlyCheckBox_CheckedChanged(): void;
+    mtkNonIdePortsCheckBox_CheckedChanged(): void;
     requestX360UsbDevice(): Promise<boolean>;
     chooseX360UsbDevice(): Promise<void>;
     askForX360UsbDevice(): Promise<void>;
@@ -773,4 +786,78 @@ Form1.prototype.EnableDvdKeyButtons = function (this: Form1): void {
   this.dummyFromKeyDbButton.Enabled = true;
   this.phatKeyButton.Enabled = true;
   this.slimKeyButton.Enabled = true;
+};
+
+// -------------------------------------------------------------------------------------------------
+// The port options on DVDKey 32 and MTK Flash 32: Non IDE Ports, Via Ports Only and USB Only.
+//
+// They choose which of the PC's own ports JungleFlasher scans and whether its PortIO driver is loaded. The web
+// version has neither: the boxes are disabled with a tool tip, USB Only checked (form1.ts,
+// disableWhatABrowserCantDo, decision 5). Each handler keeps the original's form-ready test, the copy to the other
+// tab's box and the enabling of the other boxes; dropped with the driver and the PC ports (decision 8) are
+// ClosePortio, RemoveDriver, InstallPortioDriver and the "PortIO unloaded." line, usbOnlySetting (the setting is
+// saved from the box itself, SaveSettingsAndSessionLog), the WinAPI radio button (always off here), and the
+// CloseX360UsbPro and EnumerateIoPorts that followed: the port list here is the X360USB PRO's channels whatever
+// the boxes say, so there is nothing to scan again.
+
+Form1.prototype.keyNonIdePortsCheckBox_CheckedChanged = function (this: Form1): void {
+  // keyNonIdePortsCheckBox_CheckedChanged
+  if (!this.isFormReady) return;
+  this.mtkNonIdePortsCheckBox.CheckState = this.keyNonIdePortsCheckBox.CheckState;
+};
+
+Form1.prototype.keyViaPortsOnlyCheckBox_CheckedChanged = function (this: Form1): void {
+  // keyViaPortsOnlyCheckBox_CheckedChanged; UpdatePortIoOptionAndWarn (Via Ports Only checked) is dropped too.
+  if (!this.isFormReady) return;
+  this.mtkViaPortsOnlyCheckBox.CheckState = this.keyViaPortsOnlyCheckBox.CheckState;
+  if (this.keyViaPortsOnlyCheckBox.CheckState === CheckState.Checked) {
+    this.mtkViaPortsOnlyCheckBox.CheckState = CheckState.Checked;
+    this.keyNonIdePortsCheckBox.Enabled = false;
+    this.mtkNonIdePortsCheckBox.Enabled = false;
+    this.keyUsbOnlyCheckBox.Enabled = false;
+    this.mtkUsbOnlyCheckBox.Enabled = false;
+    this.ramUploadTransferRadioButton.Checked = true;
+  } else {
+    this.mtkViaPortsOnlyCheckBox.CheckState = CheckState.Unchecked;
+    this.keyNonIdePortsCheckBox.Enabled = true;
+    this.mtkNonIdePortsCheckBox.Enabled = true;
+    if (this.isUsbProAttached) {
+      this.keyUsbOnlyCheckBox.Enabled = true;
+      this.mtkUsbOnlyCheckBox.Enabled = true;
+    }
+  }
+};
+
+Form1.prototype.keyUsbOnlyCheckBox_CheckedChanged = function (this: Form1): void {
+  // keyUsbOnlyCheckBox_CheckedChanged
+  if (!this.isFormReady) return;
+  this.mtkUsbOnlyCheckBox.CheckState = this.keyUsbOnlyCheckBox.CheckState;
+  if (this.keyUsbOnlyCheckBox.CheckState === CheckState.Checked) {
+    this.mtkUsbOnlyCheckBox.CheckState = CheckState.Checked;
+    this.keyNonIdePortsCheckBox.Enabled = false;
+    this.mtkNonIdePortsCheckBox.Enabled = false;
+    this.keyViaPortsOnlyCheckBox.Enabled = false;
+    this.mtkViaPortsOnlyCheckBox.Enabled = false;
+  } else {
+    this.mtkUsbOnlyCheckBox.CheckState = CheckState.Unchecked;
+    this.keyNonIdePortsCheckBox.Enabled = true;
+    this.mtkNonIdePortsCheckBox.Enabled = true;
+    this.keyViaPortsOnlyCheckBox.Enabled = true;
+    this.mtkViaPortsOnlyCheckBox.Enabled = true;
+  }
+};
+
+Form1.prototype.mtkUsbOnlyCheckBox_CheckedChanged = function (this: Form1): void {
+  // mtkUsbOnlyCheckBox_CheckedChanged
+  this.keyUsbOnlyCheckBox.CheckState = this.mtkUsbOnlyCheckBox.CheckState;
+};
+
+Form1.prototype.mtkViaPortsOnlyCheckBox_CheckedChanged = function (this: Form1): void {
+  // mtkViaPortsOnlyCheckBox_CheckedChanged
+  this.keyViaPortsOnlyCheckBox.CheckState = this.mtkViaPortsOnlyCheckBox.CheckState;
+};
+
+Form1.prototype.mtkNonIdePortsCheckBox_CheckedChanged = function (this: Form1): void {
+  // mtkNonIdePortsCheckBox_CheckedChanged
+  this.keyNonIdePortsCheckBox.CheckState = this.mtkNonIdePortsCheckBox.CheckState;
 };

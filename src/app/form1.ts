@@ -18,6 +18,7 @@ import {
   MessageBoxIcon,
   reportError,
 } from '../forms/core';
+import { watchKeyboard } from '../forms/keyboard';
 import { MessageBox } from '../forms/messagebox';
 import { ProjectName } from '../dialogs/projectName';
 import { WorkingFolder } from '../dialogs/workingFolder';
@@ -30,6 +31,7 @@ import {
   saveFolder,
   SessionLogFile,
 } from '../storage/folders';
+import { FirmwareSlot } from '../firmware/slot';
 import { Registry } from '../storage/registry';
 import { sleep } from '../time';
 import { convertToInt } from './convert';
@@ -120,6 +122,15 @@ export class Form1 extends FormOf(design) {
   keyDbRecordIndex = '';
   keyDbLastFile = '';
   keyDbWorkingDir = '';
+  // The firmware slots (structs.h; AllocateSlotBuffers): 0 = Source, 1 = Target (what is written), 2 = what
+  // is read from the drive. Two arrays, as in the original: slotPointers[i] holds a slot's information,
+  // slotData[i].image its image (the original also reads slotData[3].image).
+  slotPointers: FirmwareSlot[] = Array.from({ length: 4 }, () => new FirmwareSlot());
+  slotData: FirmwareSlot[] = Array.from({ length: 4 }, () => new FirmwareSlot());
+  /** The Target was spoofed from the Source (SpoofTargetFromSource); WriteFlashByStatus asks otherwise. */
+  isTargetSpoofed = false;
+  /** The Target is an 0800 image (ReportGenuineFirmware), which needs no spoof. */
+  is0800FirmwareLoaded = false;
 
   /** The folders behind backupFolderPath and workingFolderPath (the current directory). */
   backupFolder: FileSystemDirectoryHandle | null = null;
@@ -131,6 +142,8 @@ export class Form1 extends FormOf(design) {
     super();
     // Form1(void)
     this.Cursor = Cursors.AppStarting;
+    // Not in the original: GetAsyncKeyState (Escape, Control) answers from the key events the page sees.
+    if (typeof window !== 'undefined') watchKeyboard(window);
     this.logTextBox.TextChanged.add(() => this.sessionLog.changed(this.logTextBox.Text));
     this.sessionLog.onError = () => {
       void MessageBox.Show(`${this.workingFolderPath}\\jf.log`, "Can't open log file", MessageBoxButtons.OK);
@@ -165,18 +178,31 @@ export class Form1 extends FormOf(design) {
 
   /**
    * Not in the original: drive operations run one after another, as the desktop's blocking UI thread ran
-   * them. An error goes to reportError and the chain goes on. Don't await it from inside an operation.
+   * them. An error goes to reportError, the wait cursor goes, and the chain goes on. Don't await it from inside
+   * an operation.
    */
   runOperation(fn: () => Promise<unknown>): Promise<void> {
     const run = this.#operations.then(async () => {
       try {
         await fn();
       } catch (error) {
+        this.Cursor = Cursors.Arrow;
         reportError(error);
       }
     });
     this.#operations = run;
     return run;
+  }
+
+  // AllocateSlotBuffers
+  AllocateSlotBuffers(): void {
+    // The original mallocs each record and image and says so in a box if malloc fails, which can't happen
+    // here: the records are cleared and each slot gets a new 256 KB image (the original frees the old one).
+    for (let i = 0; i < 4; i++) {
+      this.slotPointers[i]?.clear();
+      const data = this.slotData[i];
+      if (data) data.image = new Uint8Array(0x40000);
+    }
   }
 
   // -------------------------------------------------------------------------------------------------
@@ -497,7 +523,7 @@ export class Form1 extends FormOf(design) {
         } else this.logTextBox.AppendText('Found 0 Com Ports.' + '\r\n');
       });
     }
-    // Phase 4: AllocateSlotBuffers.
+    this.AllocateSlotBuffers();
     // JungleFlasherWeb change (the user's decision of 2026-12-12, docs/PLAN.md decision 9): a browser has no
     // command-line arguments, and the Welcome splash the original shows then is dropped.
     if (this.hasBackupFolder) {
@@ -791,7 +817,10 @@ export class Form1 extends FormOf(design) {
   async Form1_KeyDown(_sender: unknown, e: KeyEventArgs): Promise<void> {
     const ctrl = e.Modifiers === Keys.Control;
     // Ctrl+F1, Ctrl+F2: the Explorer verbs for .bin files (RegisterBinFileVerbs): dropped (decision 8).
-    // Ctrl+F3: phase 5 (the MTK Flash 32 tab and SendBasicVendorIntro).
+    if (ctrl && e.KeyCode === Keys.F3) {
+      this.mainTabControl.SelectedTab = this.Benq;
+      await this.runOperation(() => this.SendBasicVendorIntro());
+    }
     // Ctrl+F4 closes the browser's tab before the page sees it: OpenLtPlusFirmwareFile is on the
     // Target menu's "Load LT-Plus" as well.
     if (ctrl && e.KeyCode === Keys.F5) await this.#setWorkingFolder();
@@ -808,7 +837,7 @@ export class Form1 extends FormOf(design) {
     }
     // Ctrl+F9: LastPciBus, the PCI scan: dropped. Ctrl+F10: phase 8 (AddSourceKeyToDatabase).
     // Ctrl+F12: phase 8 (ShowKeyDatabaseInNotepad). Ctrl+Shift+F1, Ctrl+Shift+F10: phase 6 (Samsung).
-    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 4 (SendBlankSlimPassword, LockSlimSpiStatus).
+    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 4f (SendBlankSlimPassword, LockSlimSpiStatus).
     if (e.Shift && e.Control && e.KeyCode === Keys.F12) this.usePortIoRadioButton.Enabled = true;
   }
 
@@ -864,7 +893,10 @@ export class Form1 extends FormOf(design) {
 
   /** Ctrl+F7: a new session, in a new job folder. */
   async #newSession(): Promise<void> {
-    // Phase 4: clearing the source and target slots (ClearSourceFirmwareInfo, ClearTargetFields).
+    this.slotPointers[0]?.clear();
+    this.slotPointers[1]?.clear();
+    this.ClearSourceFirmwareInfo();
+    this.ClearTargetFields();
     await this.runOperation(() => this.ApplySelectedPort());
     this.driveKeyLabel.Text = '';
     this.driveKeyStatusLabel.Text = '';
@@ -896,7 +928,7 @@ export class Form1 extends FormOf(design) {
   }
 
   // -------------------------------------------------------------------------------------------------
-  // Opening firmware files (phase 1 picks and reads them; LoadFirmwareFile's parsing is phase 4)
+  // Opening firmware files (LoadFirmwareFile, which parses them, is firmware.ts's)
 
   // OpenSource_Click
   async OpenSource_Click(): Promise<void> {
@@ -910,7 +942,7 @@ export class Form1 extends FormOf(design) {
 
   // OpenSourceFirmwareFile
   async OpenSourceFirmwareFile(slot: number): Promise<void> {
-    // Phase 4: ClearSourceFirmwareInfo.
+    this.ClearSourceFirmwareInfo();
     const opened = await openFileDialog(
       'Firmware file (*.bin)|*.bin|All Files (*.*)|*.*',
       this.hasBackupFolder ? this.workingFolder : null,
@@ -945,11 +977,15 @@ export class Form1 extends FormOf(design) {
   // OpenLtPlusFirmwareFile
   async OpenLtPlusFirmwareFile(): Promise<void> {
     // The original starts in the "firmware" folder next to JungleFlasher.exe; here the user's firmware
-    // folder is in the working folder (decision 7), where the picker starts.
-    const opened = await openFileDialog(
-      'LTPlus files |LTPlus-*.bin;LT-*.bin|All Files (*.*)|*.*',
-      this.workingFolder,
-    );
+    // folder is in the working folder (decision 7): the picker starts in it, or in the working folder itself
+    // where it has none.
+    let start: FileSystemDirectoryHandle | null;
+    try {
+      start = (await this.workingFolder?.getDirectoryHandle('firmware')) ?? null;
+    } catch {
+      start = this.workingFolder;
+    }
+    const opened = await openFileDialog('LTPlus files |LTPlus-*.bin;LT-*.bin|All Files (*.*)|*.*', start);
     if (opened) await this.LoadFirmwareFile(opened.file, 1);
   }
 
@@ -964,7 +1000,7 @@ export class Form1 extends FormOf(design) {
 
   // sourceSerialTabPage_DragDrop (the Source pages' DragDrop)
   async sourceSerialTabPage_DragDrop(_sender: unknown, e: DragEventArgs): Promise<void> {
-    // Phase 4: ClearSourceFirmwareInfo.
+    this.ClearSourceFirmwareInfo();
     const files = e.Data.GetData(DataFormats.FileDrop);
     const file = Array.isArray(files) ? files[0] : undefined;
     if (file) await this.LoadFirmwareFile(file, 0);
@@ -980,17 +1016,5 @@ export class Form1 extends FormOf(design) {
     const files = e.Data.GetData(DataFormats.FileDrop);
     const file = Array.isArray(files) ? files[0] : undefined;
     if (file) await this.LoadFirmwareFile(file, 1);
-  }
-
-  /** The last file read for each slot (phase 4 parses it). */
-  readonly loadedFiles = new Map<number, { name: string; bytes: Uint8Array }>();
-
-  // LoadFirmwareFile: phase 1 reads the file; phase 4 ports the rest (identifying and parsing it).
-  async LoadFirmwareFile(file: File, slot: number): Promise<void> {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    this.loadedFiles.set(slot, { name: file.name, bytes });
-    console.info(
-      `JungleFlasherWeb: read ${file.name} (${bytes.length} bytes) for slot ${slot}; LoadFirmwareFile is phase 4.`,
-    );
   }
 }

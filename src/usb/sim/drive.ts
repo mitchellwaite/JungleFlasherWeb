@@ -6,7 +6,11 @@
 // the real drive's behaviour is not known are marked "sim's choice".
 
 import { timeGetTime } from '../../time';
+import { SimPhat, type PhatOptions } from './phat';
 import { type DriveProfile, INQUIRY_LENGTH } from './profiles';
+
+/** The version an iXtreme phat reports to iXtreme's key request (18 characters; the sim's choice of text). */
+export const SIM_IXTREME_VERSION = 'iXtreme sim v1.61 ';
 
 export const BSY = 0x80;
 export const DRDY = 0x40;
@@ -35,6 +39,11 @@ export interface SimDriveOptions {
   vendorStatus?: number | null;
   /** How long the drive stays busy after power comes on (a reset), in ms. Default 0. */
   powerUpMs?: number;
+  /**
+   * The Lite-On phat's vendor mode and flash (phat.ts), over the profile's own `phat` options. Only a drive that
+   * has either (the profile `liteon-phat` and its variants) is a phat.
+   */
+  phat?: PhatOptions;
 }
 
 type CdbResult =
@@ -56,6 +65,8 @@ function matches(cdb: Uint8Array, pattern: readonly number[]): boolean {
 const CDB_HITACHI_KEY = [0xe7, 0x48, 0x49, 0x54, 0x01, 0x00, 0x91, 0x00, 0x4f, 0x00, 0x00, 0x10];
 const CDB_HITACHI_MODE_B = [0xe7, 0x48, 0x49, 0x54, 0x30, 0x90, 0x90, 0xd0, 0x01, 0x00, 0x00, 0x00];
 const CDB_SAMSUNG_KEY = [0xff, 0x08, 0x05, 0x00, 0x05, 0x01, 0x03, 0x00, 0x04, 0x07, 0x00, 0x00];
+const CDB_BENQ_KEY = [0xfd, 0x0e, 0x42, 0x45, 0x4e, 0x51];
+const CDB_A8 = [0xa8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const CDB_BENQ = [0xfd, 0x0f, 0x42, 0x45, 0x4e, 0x51, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00];
 
 /** ATA string: space padded to `chars`, the two characters of each word swapped (first char in the high byte). */
@@ -70,8 +81,13 @@ function ataString(target: Uint8Array, firstWord: number, chars: number, text: s
 export class SimDrive {
   readonly profile: DriveProfile;
   busyMs: number | Readonly<Record<number, number>>;
-  /** Vendor mode: the status the drive shows instead of its own (phase 4 adds the vendor protocol). */
+  /**
+   * Vendor mode, the simple kind: the status the drive shows instead of its own, whatever it is sent (a test sets
+   * it). The Lite-On phat's real vendor mode is `phat`, below.
+   */
   vendorStatus: number | null;
+  /** The Lite-On phat's vendor protocol, SPI flash and key challenge, or null for any other drive. */
+  readonly phat: SimPhat | null;
   /** How long BSY is held after power comes on. */
   powerUpMs: number;
   /** Drive power (a kit switches it: kits.ts). Off: the drive reads as absent and ignores everything. */
@@ -80,6 +96,7 @@ export class SimDrive {
   private trayIsOpen = false;
 
   private error = 0;
+  private features = 0;
   private count = 0;
   private lbaLow = 0;
   private lbaMid = 0;
@@ -113,9 +130,33 @@ export class SimDrive {
     this.busyMs = options.busyMs ?? 0;
     this.vendorStatus = options.vendorStatus ?? null;
     this.powerUpMs = options.powerUpMs ?? 0;
+    this.phat = profile.phat || options.phat ? new SimPhat({ ...profile.phat, ...options.phat }) : null;
     this.setSignature();
     this.error = 0x01;
     this.clearSense();
+  }
+
+  /** What the drive sends on its serial line (the key exploit's frame): listeners, such as a kit's PL2303. */
+  private readonly serialListeners: ((bytes: Uint8Array) => void)[] = [];
+
+  /** Listen to the drive's serial line (a kit wires its PL2303 here: kits.ts). */
+  onSerial(listener: (bytes: Uint8Array) => void): void {
+    this.serialListeners.push(listener);
+  }
+
+  private sendSerial(bytes: Uint8Array): void {
+    for (const listener of this.serialListeners) listener(bytes.slice());
+  }
+
+  /**
+   * What the adapter's packets A8 and FD do (SendX360UsbCommand 9 and 10): the 12-byte ATAPI packet is put to the
+   * drive as the host's register-level code would (the PACKET command, then the CDB), and the answer is not waited
+   * for. The drive answers it whichever way it arrives (sim's choice: the host code's port > 0 branch does the
+   * same thing by registers).
+   */
+  packetFromAdapter(cdb: Uint8Array): void {
+    this.writeReg(REG_COMMAND, 0xa0);
+    this.writeData(cdb);
   }
 
   /** The channel has no drive, or the drive is unpowered (the sim's choice: it reads as the `no-drive` profile). */
@@ -141,6 +182,7 @@ export class SimDrive {
     this.poweredOn = on;
     if (!on) return;
     this.vendorStatus = null;
+    this.phat?.powerCycle(this.trayIsOpen);
     this.resetPending = false;
     this.phase = 'idle';
     this.cdbFill = 0;
@@ -159,13 +201,30 @@ export class SimDrive {
     this.busyUntil = this.powerUpMs > 0 ? timeGetTime() + this.powerUpMs : 0;
   }
 
+  /** Powered and not busy: what the adapter waits for before it passes on a command it is holding. */
+  get readyForCommand(): boolean {
+    return this.poweredOn && !this.isBusy();
+  }
+
+  /** Power off and on again at once: what a kit's power cycle does. */
+  powerCycle(): void {
+    this.setPowered(false);
+    this.setPowered(true);
+  }
+
   /** Open the tray; nothing happens while the drive is unpowered. */
   openTray(): void {
-    if (this.poweredOn) this.trayIsOpen = true;
+    if (!this.poweredOn) return;
+    const was = this.trayIsOpen;
+    this.trayIsOpen = true;
+    if (!was) this.phat?.trayMoved(true);
   }
 
   closeTray(): void {
-    if (this.poweredOn) this.trayIsOpen = false;
+    if (!this.poweredOn) return;
+    const was = this.trayIsOpen;
+    this.trayIsOpen = false;
+    if (was) this.phat?.trayMoved(false);
   }
 
   private get atapi(): boolean {
@@ -227,8 +286,11 @@ export class SimDrive {
     }
   }
 
-  private readStatus(): number {
+  /** The status register now. `consume: false` doesn't use up a one-time status (the adapter's own looks). */
+  private readStatus(consume = true): number {
     if (this.vendorStatus !== null) return this.vendorStatus;
+    const phatStatus = this.phat?.status(consume) ?? null;
+    if (phatStatus !== null) return phatStatus;
     if (this.resetPending) return 0x00;
     if (this.isBusy()) return BSY | DRDY | DSC;
     return this.status;
@@ -244,6 +306,9 @@ export class SimDrive {
     }
     if (this.slaveSelected) return;
     switch (reg) {
+      case REG_FEATURES:
+        this.features = v;
+        break;
       case REG_COUNT:
         this.count = v;
         break;
@@ -259,14 +324,21 @@ export class SimDrive {
       case REG_COMMAND:
         this.writeCommand(v);
         break;
-      default: // features (1) and device control (8): accepted, no effect
+      default: // device control (8): accepted, no effect
         break;
     }
+  }
+
+  /** The status without consuming a one-time value: what the adapter's packets compare with the host's `ready`. */
+  peekStatus(): number {
+    if (this.absent) return 0xff;
+    return this.readStatus(false);
   }
 
   /** Bytes the host reads from the data register (a read past the end of a DRQ block returns 0x00). */
   readData(length: number): Uint8Array {
     if (this.absent) return new Uint8Array(length).fill(0xff);
+    if (this.phat?.inVendor && !this.slaveSelected) return this.phat.readWords(length);
     const out = new Uint8Array(length);
     if (
       this.slaveSelected ||
@@ -309,6 +381,18 @@ export class SimDrive {
   // ---- commands ----
 
   private writeCommand(cmd: number): void {
+    if (this.phat && !this.isBusy()) {
+      const regs = {
+        features: this.features,
+        count: this.count,
+        lbaLow: this.lbaLow,
+        lbaMid: this.lbaMid,
+        lbaHigh: this.lbaHigh,
+      };
+      const handled = this.phat.command(cmd, regs);
+      this.lbaLow = regs.lbaLow;
+      if (handled) return;
+    }
     if (this.vendorStatus !== null || this.isBusy()) return; // vendor mode ignores commands
     this.resetPending = false;
     this.error = 0;
@@ -463,11 +547,64 @@ export class SimDrive {
         this.clearSense();
         return { kind: 'in', data };
       }
-      case 0x12: // INQUIRY: whatever bytes 6 to 11 hold
+      case 0x12: // INQUIRY: whatever bytes 6 to 11 hold, but for iXtreme's key request
+        // INQUIRY with 'IX' 01 in bytes 9 to 11 (CreateDummyFromIxtreme): a phat whose firmware takes the vendor
+        // intro (iXtreme) answers the drive key, then 18 characters of its version. The version text and the
+        // length (the INQUIRY's allocation length, zero-filled past the 34 bytes) are the sim's choice; a stock
+        // phat answers the plain INQUIRY, which the host takes as "no iXtreme".
+        if (this.phat?.firmwareAcceptsIntro && cdb[9] === 0x49 && cdb[10] === 0x58 && cdb[11] === 0x01) {
+          const answer = new Uint8Array(INQUIRY_LENGTH);
+          answer.set(this.phat.key ?? new Uint8Array(16));
+          answer.set(
+            Uint8Array.from(SIM_IXTREME_VERSION, (c) => c.charCodeAt(0)),
+            16,
+          );
+          return { kind: 'in', data: answer.slice(0, Math.min(cdb[4] ?? 0, INQUIRY_LENGTH)) };
+        }
         return {
           kind: 'in',
           data: (p.inquiry ?? new Uint8Array(INQUIRY_LENGTH)).slice(0, Math.min(cdb[4] ?? 0, INQUIRY_LENGTH)),
         };
+      case 0xa8: {
+        // The key exploit's A8 packet (DVDKey32, LO83info): the drive counts it (SimPhat's exploit); any other
+        // drive answers it as it does an unknown command.
+        const phat = this.phat;
+        if (!phat?.exploitable || !matches(cdb, CDB_A8)) break;
+        phat.a8Packet();
+        return { kind: 'none' };
+      }
+      case 0xfd: {
+        const phat = this.phat;
+        if (phat?.exploitable && matches(cdb, CDB_BENQ_KEY)) {
+          // FD 0E 'BENQ': the key frame goes out on the serial line, and the 112 bytes come back as data when the
+          // exploit's state allows (SimPhat.benq); otherwise the packet fails.
+          const reply = phat.benq(p.inquiry ?? new Uint8Array(INQUIRY_LENGTH));
+          if (reply.frame) this.sendSerial(reply.frame);
+          return reply.data
+            ? { kind: 'in', data: reply.data }
+            : { kind: 'check', key: SENSE_ILLEGAL_REQUEST, asc: ASC_INVALID_COMMAND };
+        }
+        // The Lite-On secret read (ReadAndSaveSerialBlock): FD 04 'BENQ', length at [8], offset at [10]
+        if (!phat || !matches(cdb, [0xfd, 0x04, 0x42, 0x45, 0x4e, 0x51])) break;
+        const offset = cdb[10] ?? 0;
+        return { kind: 'in', data: phat.secretBlock().slice(offset, offset + (cdb[8] ?? 0)) };
+      }
+      case 0x55: {
+        // MODE SELECT (10): the phat's key challenge, page 0x3B (VerifyPhatDriveKey)
+        const phat = this.phat;
+        if (!phat) break;
+        return {
+          kind: 'out',
+          length: (cdb[7] ?? 0) * 256 + (cdb[8] ?? 0),
+          done: (data) => phat.modeSelect(data),
+        };
+      }
+      case 0x5a: {
+        // MODE SENSE (10): the answer to it
+        const phat = this.phat;
+        if (!phat || ((cdb[2] ?? 0) & 0x3f) !== 0x3b) break;
+        return { kind: 'in', data: phat.modeSense((cdb[7] ?? 0) * 256 + (cdb[8] ?? 0)) };
+      }
       default:
         break;
     }

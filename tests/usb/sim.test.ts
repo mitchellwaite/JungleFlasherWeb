@@ -208,7 +208,7 @@ describe('the adapter protocol', () => {
 
   it('records unknown packets and gives no reply', async () => {
     const { dev, host } = await opened('liteon-phat');
-    await dev.transferOut(1, Uint8Array.of(0x51, 0x72, 0));
+    await dev.transferOut(1, Uint8Array.of(0x71, 0x72, 0));
     expect(dev.unrecognized).toHaveLength(1);
     expect(dev.pending.replies).toBe(0);
     expect(await host.xfer([0x00], 4)).toEqual(Uint8Array.of(0, 0, 1, 0));
@@ -252,7 +252,7 @@ describe('ATAPI', () => {
   it('completes TEST UNIT READY, and fails an unknown CDB with ILLEGAL REQUEST and REQUEST SENSE', async () => {
     const { host } = await opened('liteon-phat');
     expect((await host.atapiIn(new Array(12).fill(0), 0)).status).toBe(0x50);
-    const bad = await host.atapiIn([0x55, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0x200);
+    const bad = await host.atapiIn([0x56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0x200);
     expect(bad.status).toBe(0x51);
     expect(await host.r8(1)).toBe(0x54);
     expect(await host.r8(2)).toBe(3);

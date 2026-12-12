@@ -16,14 +16,14 @@ commit `4f52a63`.
 | 0 | Scaffold, generators | done (2026-12-12) |
 | 1 | The UI: every form, static, plus the behaviour that needs no drive | done but the fidelity check (2026-12-12) |
 | 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | done; its hardware check passes in `npm run test:hw` (2026-12-12) |
-| 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | done on the simulator and with the CK3i (2026-12-12); the user's look at the tray, and the CK3 Pro on hardware, are left |
-| 4 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | not started |
+| 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | done on the simulator and with the CK3i (2026-12-12), the tray seen by the user (open, close and half tray, phase 9); the CK3 Pro on hardware is left |
+| 4 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | 4a-4e (the phat) done: on the simulator, and a full flash round trip on the user's DG-16D2S with the CK3i (2026-12-12); 4f, 4g (the slims) not started |
 | 5 | BenQ VAD6038: unlock, dump, spoof, write | not started |
 | 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | not started |
 | 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | not started |
 | 8 | FirmwareTool 32 complete, the dialogs, the key database | not started |
-| 9 | DVDKey 32, the rest | not started |
-| 10 | Optional: Web Serial (DVDKey32 probe, Xtractors), offline app | not decided |
+| 9 | DVDKey 32, the rest | done but SlimKey (4f), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
+| 10 | Optional: Web Serial (a DVDKey32 probe on a COM port that isn't a kit's, Xtractors), offline app | not decided |
 
 ## Decisions
 
@@ -52,7 +52,8 @@ These are my choices; each can be changed before the phase that depends on it st
    Use WinAPI radio button: Use Port I/O is always selected) and the Hitachi tab's drive-letter tools
    (the drive letter list and its menu, Query, Scan hardware, the USB Mode B button, BurnMax), the
    COM-port kits (the CK3i, CK3 Pro LCD and kit functions until phase 3; the Xtractor switch and
-   Xtractor 2 until phase 10) and the DVDKey32 button's COM-port probe (until phase 10). Same window,
+   Xtractor 2 until phase 10) and a DVDKey32 probe on a COM port that isn't a kit's (until phase 10:
+   through a kit's PL2303, the CK3i's, it works now). Same window,
    nothing that pretends to work.
 6. **Storage**: registry settings (`HKCU\JungleFlasher`) go to localStorage under the same value
    names; the key database (`HKCU\JF_KeyDB`) to IndexedDB with the same records, moving to and from
@@ -60,6 +61,23 @@ These are my choices; each can be changed before the phase that depends on it st
    directory picked with the File System Access API, its handle kept in IndexedDB (the browser asks for
    permission again after a restart); job folders, dumps, `.bin` files and `jf.log` are written there,
    byte for byte as desktop JungleFlasher writes them.
+   Without a working folder the original's Open and Save dialogs are the browser's file pickers, which
+   it opens only within a few seconds of a click or key press. A dialog the code reaches later (the
+   files LO83info or DVDKey32 saves, at the end of a long operation) first shows a box, "Click OK to
+   choose where to save Dummy.bin." (Save As) or "Click OK to choose the file to open: ..." (Open), and
+   the picker opens from its click; Cancel is the dialog's Cancel (`app/files.ts`, 2026-12-12, after the
+   user met Chrome's "Must be handling a user gesture" error). Chromium refuses a picker with
+   `SecurityError` in older versions and `NotAllowedError` ("User activation required.") in later ones and
+   Edge; both get the box. The original logs nothing when a Save dialog is cancelled (its 29 dialogs only
+   test for OK); here, at the user's request (2026-12-12), a save that doesn't happen is logged: "Save
+   cancelled: Key.bin not saved." for a Cancel at the box or in the picker, and "Save failed: Key.bin not
+   saved, the browser refused the file picker (NotAllowedError)." or "..., this browser has no file
+   picker." otherwise. The operation goes on as after the original's Cancel. An Open dialog's Cancel is
+   still silent, as in the original. Found in Edge: a `NotAllowedError` escaped the operation and left
+   the DVDKey 32 buttons disabled, because their handlers re-enabled them only after a normal return. Now
+   they do it in a `finally`, as the MTK Flash 32 handlers already did, and so do the LO-Erase steps
+   after a verified key; an operation that ends in an exception also resets the wait cursor
+   (`runOperation`).
 7. **No firmware images in the app** (the user's decision, 2026-12-12). iXtreme, LT-Plus and stock
    firmware images are never part of the repository, the build, the tests or anything the app downloads:
    the user supplies them. The app recognises them by hash, as the original does:
@@ -89,7 +107,8 @@ These are my choices; each can be changed before the phase that depends on it st
    |   control events -> async handlers, one operation at a time
  app/ (Form1's state and methods, by tab)   dialogs/   storage/   firmware/   crypto/
    |
- drives/liteon, benq, samsung, hitachi   (vendor intro/outro, SPI and parallel flash, keys)
+ app/phat.ts, later one module per vendor  (vendor intro/outro, SPI and parallel flash, keys: Form1's
+   |                                         own methods, as in the original, not a separate layer)
    |
  ata/ata.ts  (ata.cpp: ReadReg8/16, WriteReg8/16, WaitReg, AtaCommand, PIO in/out, ATAPI packet,
    |          and its USB device layer: UsbReadReg8/16, UsbWriteReg8/16, UsbTransfer)
@@ -648,11 +667,12 @@ branch), `DecodeLtuKey`/`EncodeLtuKey`, `ShowSourceFirmwareInfo`, `ShowTargetFir
 `SpoofTargetFromSource`, `ApplyTargetInfoToImage`, `spoofSourceToTargetButton_Click`,
 `SaveTargetFirmware` (`Lite_CFW.bin`), `ReportGenuineFirmware` (its MD5 table; it sets
 `is0800FirmwareLoaded`, which the write step reads), `targetKeyTextBox_TextChanged`,
-`AddSourceKeyToDatabase` with the key database's minimum (IndexedDB; the rest is phase 8).
+`AddSourceKeyToDatabase` with the key database's minimum (in the registry's shape, `HKCU\JF_KeyDB` through
+`storage/registry.ts`; IndexedDB and the rest are phase 8).
 Needs MD5, AES-128 (single-block ECB and the CBC wrappers `AesEncryptCbcBlock`/`AesDecryptCbcBlock`)
 and the tables from `form1_data.inc`: the phat, slim, LTU and LTU2 signatures, the INQUIRY, IDENTIFY and
 Lite-On INQUIRY templates, the LT spoof block, the LTU/LTU2 conversion blocks. `freekey_arrays.inc` is the
-Manual Spoof dialog's (phase 8).
+Manual Spoof dialog's: it came forward from phase 8 with the dialog (below, "Where it stands").
 
 The LT-Plus images are not part of the app (decision 7): `AutoLoadLtPlusTarget` looks for
 `firmware\LTPlus-*.bin` next to JungleFlasher; here it looks in a `firmware` folder in the working
@@ -717,6 +737,71 @@ conversion in `SpoofTargetFromSource`; `DetectSlimDG16D5S`.
   desktop JungleFlasher dump; then, on a drive with a verified backup, erase, write, verify.
 
 The original's bugs on this path are listed with the others in "Bugs in the original", below.
+
+### Where it stands (2026-12-12)
+
+**4a to 4e, the phat, are done**, on the simulator and on the user's DG-16D2S with the CK3i
+(`tests/hardware/liteon-flash.hw.test.ts`). 4f and 4g, the slims, are next. Comparing against desktop
+JungleFlasher (the second "Done when" item) waits for the XP VM or a spare PC.
+
+- **The modules.** `app/phat.ts` (the vendor primitives and their X360USB packets), `app/mtk.ts` (MTK Flash
+  32: intro, outro, flash ID, read, erase, write, the SPI lock, the Lite-On Erase, the auto-flashes),
+  `app/dvdkey.ts` (DVD Key 32's phat key and the files it saves), `app/firmware.ts` (FirmwareTool 32: open,
+  parse, show, spoof, save), `app/keys.ts` (Verify Key, the drive's serial, the key database's minimum),
+  `firmware/` (the slot record, the signatures, the genuine-image hashes, the LT-Plus lookup), `crypto/` (AES,
+  MD5), `forms/keyboard.ts` (`GetAsyncKeyState` for Escape and Ctrl) and `generated/data/form1_data.ts` (the
+  132 tables of `form1_data.inc`, written by `tools/inc.ts`). The simulator's phat is `usb/sim/phat.ts`,
+  `spiflash.ts` and `phatimage.ts`, with the profiles `liteon-phat` (stock), `liteon-phat-ixtreme` and
+  `liteon-phat-blank`.
+- **Wired with it:** the CK3 Pro's LCD menu entries for the Lite-On Erase, the intro, the intro with device ID
+  and the outro (`HandleCk3cpMenuButton`); Ctrl+F3; and, with Do Device ID checked, the flash ID of a drive
+  that detection finds in vendor mode.
+- **Manual Spoofing, brought forward from phase 8** (the user's request, 2026-12-12):
+  `manualSpoofingButton_Click` and the whole Manual Spoof dialog (`dialogs/freeKey.ts`: the typed or loaded key,
+  `Key.bin` and `Inquiry.bin`, the drive to spoof as with `freekey_arrays.inc`'s strings, the Lite-On barcode
+  and H/W revision). Not ported: `HandleDriveKeyMouseEvent`, which no event calls. The original's quirks stay:
+  an LT-Plus phat Target still gets the INQUIRY compare after "Target is LT - ID strings not copied to
+  Target" (only the type 5 test has the `else`); a Key.bin of the wrong size clears `ok0` without updating the
+  OK button.
+- **Not ported, no callers:** `ScanVendorIntroCodes`, `TryPhatKeyExtraction`. **Later phases:**
+  `DumpDrive_Click` (8), and the Samsung, BenQ, Hitachi and Kreon branches of the parser and of the MTK
+  flows, each marked in the code with its phase. The rest of DVDKey 32 came next (phase 9, below).
+- **The user's decisions** (2026-12-12): the original's bugs 1 and 2 stay (open question 4). The hardware
+  test checks nothing against the drive before the first flash: the drive was one picked up for testing,
+  its contents unknown. A 0251 Target gets no serial ("Target rev is LT 02510C, serial info not copied"):
+  every DG-16D2S 0251 has the same serial, which is how they were made.
+
+**On the hardware** (PLDS DG-16D2S with stock 7485, its flash a Winbond W25P20, `EF 11`; the X360USB PRO and
+the CK3i): the user's stock dump spoofed into LT-Plus 3.0 (0251), the Lite-On Erase, the write (21 s, "Write
+verified OK !"), the outro (the drive identifies as `DG-16D2S 0251`) and Verify Key ("Key has been tested and
+verified"). Then the same with Manual Spoofing (the user's request): the LT-Plus Target alone, a random key
+typed into the dialog (a valid key in the app's terms, not a console's), the Lite-On Erase, write, outro, and
+Verify Key with that key. Measured on the way:
+
+- **The Lite-On Erase's own wait failed** ("Device Intro failed!"): status 0x90 after the command, no 0x72
+  in its 10 s, and the drive stayed busy (0x80) until its power was cycled again. The likely reason: the
+  kit's power cut, 250 ms after the command (`DelayedPowerCycleViaComDevice`, timed as in the original), came
+  before the stock firmware had erased itself; the drive booted again, the loop's 2E/80 (the erase's own
+  bytes) set it erasing, and it hung with no power cycle left. A 2 s power cycle then brought it up in vendor
+  mode: 2E/80 answered 0x80 for about 2.7 s, then 0x72. The kit's 500 ms cycle does reset the drive (from
+  vendor mode: status 0 and error 1 about 0.4 s after the power returns). The port keeps the original's
+  timing; the original's way on is a second Lite-On Erase or the Intro button, and the hardware test does
+  the same.
+- **The flash ID reads FFFF in the vendor mode that 2E/80 enters**, until an outro and the normal intro
+  (2A). The erase loop sends exactly that after 0x72 (outro, 250 ms, intro, flash ID); the Intro button
+  alone doesn't, so after an interrupted erase the user's way is Outro, then Intro.
+- **From LT-Plus 3.0 the Lite-On Erase worked at the first attempt**: status 0x90 after the command, 0x72
+  about 4 s later in its loop, then the outro, intro and flash ID (6.2 s in all). So the erase's own wait works
+  with the kit; what failed from stock was that firmware's timing.
+- **LT-Plus 3.0 refuses the vendor intro**: the Intro button got 0x51 through the original's whole re-send
+  loop (the kit's power cycle, then 200 s of intros), as the original's loop would. An LT-Plus phat goes into
+  vendor mode by the Lite-On Erase, like a stock one. The Write after it (a test harness fault, since fixed:
+  a step that timed out didn't stop the later ones) read "Invalid Status 0x51" and stopped before its erase,
+  as the original does.
+- **A Lite-On Erase on a drive already in vendor mode** reads 0x72 right after the command, skips its loop
+  and identifies an uninitialised flash ID ("Unknown type"): the original's behaviour, kept.
+- The simulated phat models none of these (it answers 0x72 as soon as the erase's power cycle ends). Worth
+  adding to it before the slims' erase paths, which use the same loop.
 
 ## Phase 5: BenQ VAD6038
 
@@ -927,7 +1012,8 @@ on hardware that it unlocks.
   source and target context menus in full (`sourceVerifyKeyMenuItem`, `targetWriteKeyMenuItem`,
   `targetKeyCrMenuItem`, `ReadKeyFromModePage25`, History, Update d/b), the advanced tabs (Inquiry,
   Identify, Drive Serial) with their hex views and drops, `RepairSourceSerial`.
-- Dialogs: Manual Spoof (`FreeKey`, which Hitachi's operation 1 also uses), Update Serial Info
+- Dialogs: Manual Spoof (`FreeKey`) is done (phase 4, the user's request, 2026-12-12); Hitachi's operation 1
+  still has to open it. Update Serial Info
   (`FixSerial`), Key DataBase Viewer (`DataBaseView`), Job History, Load DVDKey Extracts (`DumpFile`),
   Load RGH Exports (`KeyCR`), Barcode Search (`Common_Barcode`).
 - The key database in full: `NextKeyDatabaseIndex`, `GetOrAddKeyDatabaseIndex`, `SaveKeyDatabaseEntry`,
@@ -935,6 +1021,9 @@ on hardware that it unlocks.
   `ShowKeyDatabaseInNotepad` as a text view, `ScanKeyDbForDriveKey`, the job folder menu items.
 
 ## Phase 9: DVDKey 32, the rest
+
+**Done but SlimKey, brought forward after phase 4** (the user's request, 2026-12-12; SlimKey comes with the
+slims, 4f). Where it stands is at the end of this section. The plan as it was:
 
 The DVDKey 32 tab is almost all Lite-On (phase 4e did the phat key). What is left:
 
@@ -956,10 +1045,59 @@ The DVDKey 32 tab is almost all Lite-On (phase 4e did the phat key). What is lef
 BenQ and Samsung keys don't come from this tab: they are in the flash dumps (phases 5 and 6), and Samsung's
 can also be read live (6a). Hitachi's is in its dump, or read live before 0078 (7a).
 
+### Where it stands (2026-12-12)
+
+- **The modules.** `app/dvdkey32.ts` (DVDKey32: `dvdKey32Button_Click`, `RunDvdKey32`,
+  `ExtractDvdKey32Files`, `ReadDriveKeyViaComPort`), `app/lo83info.ts` (LO83info and Import Key File:
+  `RunLo83InfoExtraction`, `ReadLo83InfoKeys`, `DecryptLo83InfoDriveKey`, `LoadLo83KeyFile`,
+  `BuildDummyBinFromLo83Key`), `app/dummy.ts` (the three Dummy buttons: `CreateDummyBin`,
+  `CreateDummyFromIxtreme`, `RequestIxtremeDriveKey`, `CreateDummyFromKeyDb`, `IdentifyDriveForKeyDbDummy`,
+  `ScanKeyDbForDriveKey`), the Load DVDKey Extracts dialog (`dialogs/dumpFile.ts`) and Barcode Search
+  (`dialogs/commonBarcode.ts`), the port option check boxes' handlers (`app/ports.ts`: they stay disabled,
+  decision 5) and the CK3 Pro LCD menu's four DVDKey 32 entries.
+- **DVDKey32 works through a kit, not Web Serial.** Its COM port is the selected kit's PL2303 (the CK3i),
+  opened over WebUSB as the kit functions open it: 115200 8N1 by the chip's line coding, the control lines
+  left alone (what the CK3i wires to DTR and RTS is not known), and the original's COMMTIMEOUTS applied as
+  Windows applies them to the overlapped 24-byte read (it ends at 24 bytes, 20 ms after the last byte, or
+  500 ms after it started). A probe on a COM port that isn't a kit's is still phase 10.
+- **Not ported:** `ReadLo83InfoKeysNforce590` (the plan's decision above: only a hand-made registry value
+  `Nforce590` selects it; that branch ends as a failed read does), `CreateDummyFromDriveInfo` (no callers),
+  Common_Barcode's `ApplyCoverBarcode`, `UpdateOkButtonState`, `ConvertBytesToText` and `HasInvalidChars`
+  (public, but nothing calls them: the dialog's OK only closes it) and DumpFile's `unusedString`.
+- **The simulator.** The profiles `liteon-phat-74850c` and `liteon-phat-83850c`: stock phats with
+  JungleFlasher's own INQUIRY tables (`inq7485_l`, `inq8385_cd`) and the synthetic barcode, on which the key
+  exploit works (`usb/sim/phat.ts`, sim's choices throughout: nothing of it is measured). Powered on with
+  the tray open, 0x100 A8 packets arm the drive; then FD 0E 'BENQ' sends the 24-byte key frame on its serial
+  line, which the simulated CK3i's PL2303 receives at 115200 8N1 (DVDKey32), and after a tray close and open
+  an FD 0E 'BENQ' read gives the 112 bytes (five keys, an IV and the encrypted key: LO83info). The
+  simulated adapter puts its A8 and FD commands to such a drive as ATAPI packets. Every simulated drive's
+  INQUIRY byte 3 is now 0x32, as JungleFlasher's tables and the user's drive have it (it was 0x02).
+- **On the hardware** (the user's DG-16D2S, made a 74850C (its label) and flashed with stock 83850C by the user
+  after phase 4; it identifies as `DG-16D2S 8385`, its Lite-On INQUIRY "85050C-2", JungleFlasher's
+  `liteonInq8505_r`; the X360USB PRO reports version 0.20; the CK3i), LO83info through the button, read only
+  (`tests/hardware/lo83info.hw.test.ts`, `JF_HW_LO83=1`):
+  - **At the original's Half Tray Delay, 250 ms, it failed**: the checks passed (not a v2, not a 7491,
+    "83850C") and the 0x300 A8 commands went out, but all 256 FD 0E 'BENQ' reads failed ("LO83info
+    extraction Failed!"). The tray had not moved: `tests/hardware/half-tray.hw.test.ts` (`JF_HW_HALFTRAY`)
+    then timed the half tray alone, with the user watching. The power is cut 265 ms after the open command
+    (WebUSB adds about 3 ms), and in that time this drive's tray doesn't start to move; it doesn't move when
+    the power returns either, though the CK3i still holds the tray line at open (the drive acts on a change
+    of the line while powered). The fully open tray the user saw was LO83info's own close and open at its
+    end. At 500 ms the tray stopped part open, about a third of the way out (the user's photo).
+  - **At 500 ms it worked**: the A8 commands (0x300, all echoed, 0.7 s, from 0.5 s after the power came
+    back), the tray close and open, then the FD 0E 'BENQ' read answered after about 40 tries; the decrypted
+    key passed VerifyDriveKey on the drive ("Extracted drive key Passed Verification !"), the Dummy.bin
+    parsed as an 8385 (`LO83info Extract`) and went to the Source, and the key went to the key database. The
+    drive came back after the kit's power cycle. The key is in `Key.bin` in the run's log folder, outside the
+    repository.
+  - The app keeps the original's 250 ms default: Half Tray Delay on the CK3i box's menu (±50 ms) is how a
+    user fits it to a drive, in the original as here. This drive needs more than 265 ms.
+- **To decide:** bug 23 below (CreateDummyBin).
+
 ## Phase 10 (optional): Web Serial
 
 The rest of the COM-port pieces, through the Web Serial API (Chromium, like WebUSB): the DVDKey32 probe
-key read (115200 baud), the Xtractor 2 (`SendXt2Command`, and the kit hooks' kind-8 branch) and the
+key read (115200 baud) on a COM port that isn't a kit's (through the CK3i it is phase 9's), the Xtractor 2 (`SendXt2Command`, and the kit hooks' kind-8 branch) and the
 Xtractor switch with its tray and power functions. The switch waits on ring and break events
 (`SetCommMask`); Web Serial has `getSignals()` and a `BreakError` on the read stream, to check when
 porting. Each needs a COM driver that installs on today's Windows, to check per device; where there is
@@ -974,10 +1112,10 @@ save or flash the wrong data, or hang.
 
 **Every MTK drive (Lite-On, BenQ, Samsung)**
 
-1. Fix? `ReadFlashByStatus` ignores the read's result, for status 0x70, 0x72 and 0x73: after a failed or
+1. Kept (the user's decision, 2026-12-12). `ReadFlashByStatus` ignores the read's result, for status 0x70, 0x72 and 0x73: after a failed or
    aborted read, the previous contents of the read buffer are saved as the dump, added to the key
    database and spoofed. `EraseFlashByStatus`'s 0x73 branch ignores its erase and read too.
-2. Fix? `ExecPhatSpiCommand`'s first wait is 0x50001 polls even over USB, each a round trip; bound it by
+2. Kept (the user's decision, 2026-12-12). `ExecPhatSpiCommand`'s first wait is 0x50001 polls even over USB, each a round trip; bound it by
    time, as JungleFlasherEx did for the SPI waits.
 3. `EraseSlimSpiFlashChip`, `EraseSlim2SpiFlashChip` and `EraseSpi73FlashChip` compare the manufacturer
    label by reference, so they always send chip erase `C7`, never SST's `60` or Atmel's `62`.
@@ -1030,6 +1168,45 @@ save or flash the wrong data, or hang.
     `FF FF`; it stays the wait cursor until the next operation sets it.
 22. `DisableMtkFlashButtons` and `DisableDvdKeyButtons` index the port list with no port selected
     (`-1`, unsigned): the port treats that as no port.
+
+**DVDKey 32 (phase 9)**
+
+23. To decide. `CreateDummyBin` writes `dummy.bin` through a null pointer, a crash in the original, in two
+    cases: when the save dialog's file can't be opened (it shows "Can't open file" and then `fwrite`s to the
+    null `FILE*`), and when Load DVDKey Extracts closes with OK but built no image (a file picked again and
+    cancelled clears its flag but leaves OK enabled, so OK closes the dialog without building one). A crash
+    can't be kept as it is: for now the port stops there (after the box in the first case), with nothing
+    saved or loaded.
+24. Fixed (the user's decision, 2026-12-12). `ReadLo83InfoKeys` and `ReadDriveKeyViaComPort` send the exploit's
+    0x300 A8 commands whatever the drive's state and ignore each result, and `ReadLo83InfoKeys` waits for BSY
+    to clear after its DEVICE RESET with no limit. With no kit, a user who clicks OK on "Power on drive with
+    tray half open." before powering the drive on gets dots that creep across the log for minutes; powering the
+    drive on part way left it unable to answer, and the app hung until the adapter was replugged (the user's
+    runs, 2026-12-12). Measured on the X360USB PRO and the user's DG-16D2S
+    (`tests/hardware/drive-off.hw.test.ts`, 2026-12-12): with the drive on, its status reads 50 and an A8 takes
+    0.9 ms; with the drive off the status reads 80 (BSY) and the adapter waits 617.5 ms over each A8, then
+    echoes it anyway, so the 768 take 8 minutes and never time out; starting up (tray closed) the status reads
+    D0 for over 3.5 s, and A8s sent then left the drive unable to be identified for 90 s, until a power cycle.
+    A status that stays busy makes the original's unlimited BSY waits endless. The FD reads that follow are the
+    same (the user's run, 2026-12-12: the drive turned off at "Move drive tray to the full open position."):
+    each of LO83info's 256 FD 0E 'BENQ' reads starts with the ATA layer's wait for the drive, 10 s with
+    `InitAtaContext`'s timeout, so 43 minutes in all, and DVDKey32's FDs go through the adapter like its A8s.
+    The JungleFlasherWeb change: after the half tray or the user's OK, the A8s wait up to 5 s for the drive to
+    clear BSY, polling its status every 25 ms (a drive powered on in time just carries on); if it doesn't, the
+    log says "Drive not ready after 5 seconds! Is the drive powered on?" and no A8 is sent. An A8 or DVDKey32 FD
+    that fails or takes over 500 ms (a ready drive's A8 takes about 1 ms) ends the sequence with "A8 command N of
+    768 failed! Is the drive powered on?" or "FD command N of 256 ..." (DVDKey32 closes the kit's port). After
+    the second box (or the kit's tray moves) LO83info's FD reads wait the same 5 s for a ready drive, and a read
+    that fails after more than 1 s (it waited for the drive, where a refusal takes milliseconds; about 40 are
+    refused before one works) has the drive checked again before the next. The reset wait gives up after 10 s
+    ("Drive not ready after 10 seconds! ..."). Each returns 0 as for any failed read, so LO83info logs
+    "LO83info extraction Failed!" and DVDKey32 "DVDkey files extraction aborted!"; no box comes back (the user's
+    choice: an error in the log, not a second prompt), and the user starts again with the button. The Port I/O
+    branches' BSY waits, which the web app can't reach, are unchanged. The simulated adapter takes the same
+    617 ms over an A8 or FD to a drive that is off or busy (`src/usb/sim/adapter.ts`). Also recorded in the
+    decompilation's `docs/STATUS.md`.
+    A first fix (2026-12-12) assumed the adapter left the A8 unanswered until the drive came up, and changed
+    the USB transport's timeouts to match; the measurements showed otherwise, and the transport is as it was.
 
 ## Verification
 
@@ -1099,3 +1276,18 @@ save or flash the wrong data, or hang.
    9, 14, 15, 16: they save or flash the wrong data, skip a verify, or hang), each logged as a
    JungleFlasherWeb change; keep the rest as the original has them, since drives have been flashed that
    way for years. Needed before phase 4's erase and write (4d).
+   **Decided for 1 and 2** (the user, 2026-12-12): both stay as the original has them. The other "Fix?"
+   bugs are decided with their phases: 8 and 9 with the slims (4f, 4g), 14 to 16 with the Hitachi (7).
+   23 (phase 9's `CreateDummyBin` crash) is open; the port stops where the original crashes.
+   **24 fixed** (the user, 2026-12-12): the A8 and FD sequences wait up to 5 s for a ready drive and stop
+   at a command the drive didn't take, and LO83info's reset wait gives up after 10 s.
+5. **A cancelled save goes on to the next file** (raised by the user, 2026-12-12; kept as the original
+   has it, a possible change for later). LO83info, PhatKey and DVDKey32 each read the drive's Inquiry,
+   Identify and serial block and offer to save each, then Key.bin, then Dummy.bin, which is loaded as
+   Source either way. In the original a cancelled Save dialog skips that file and counts as success
+   (`ReadAndSaveInquiry`, `ReadAndSaveIdentify` and `ReadAndSaveSerialBlock` return 1, `SaveKeyBin`
+   returns nothing), so the run offers the next file; only a file that can't be written ("Can't open
+   file") stops it. The port does the same and logs "Save cancelled: X not saved." (decision 6). The
+   change would be to stop the run at the first cancel, with a line in the log; it would also skip loading
+   the key into Source as the Dummy image, so it needs a way to keep that. Until then, Dummy.bin Only
+   (DVDKey 32 tab) skips the other four saves, and a working folder saves them all without dialogs.

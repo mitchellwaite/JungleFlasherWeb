@@ -5,3 +5,6 @@ coverage/
 .vite/
 .env
 .env.*
+
+# Firmware images the user supplies for the hardware tests: never commit them
+tests/firmware/

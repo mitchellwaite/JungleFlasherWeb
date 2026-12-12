@@ -52,21 +52,27 @@ src/
                      ContextMenu, ToolTip, Form (modal dialogs), MessageBox, Application.DoEvents
   app/               Form1: form1.ts (the class, its state, load and menus), ports.ts (the adapter,
                      WndProc, the port list), drives.ts (drive detection), kits.ts (the CK3i and CK3 Pro:
-                     the kit list, power and tray hooks, the LCD menu), later one module per tab;
-                     index.ts loads them all
+                     the kit list, power and tray hooks, the LCD menu), phat.ts (the Lite-On phat's
+                     vendor primitives and X360USB packets), mtk.ts (MTK Flash 32), dvdkey.ts (DVDKey 32's
+                     phat key and the files it saves), dvdkey32.ts (the DVDKey32 button), lo83info.ts
+                     (LO83info, Import Key File), dummy.ts (the Dummy buttons),
+                     firmware.ts (FirmwareTool 32), keys.ts (Verify Key, the key database); index.ts loads
+                     them all. Later vendors get modules of their own beside phat.ts
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
                      over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver
                      requests, the CK3i's Portio* IOCTLs), sim/ (the simulated adapter, drives and kits)
   ata/               ata.ts: ata.cpp (register access, ATA and ATAPI PIO commands, its USB layer)
-  drives/            vendor protocols: liteon/, benq/, samsung/, hitachi/
-  firmware/          image parsing, spoofing, checksums, the genuine-firmware hashes
-  crypto/            crypto.cpp and md5.cpp
-  storage/           settings, key database, working folder and job folders, jf.log
+  firmware/          slot.ts (FirmwareSlot, the 0x958-byte record), the signatures, the genuine-firmware
+                     hashes, the LT-Plus lookup, LTU keys, memcmp/memcpy and paths for ported code
+  crypto/            aes.ts (crypto.cpp and the CBC wrappers), md5.ts (md5.cpp)
+  storage/           registry.ts (settings and, until phase 8, the key database), folders.ts (the
+                     working folder and job folders)
   generated/         written by tools/, never edited by hand: ui/<Form>.ts (each form's design, typed by
-                     forms/design.ts), res/<Form>/ (the .resx images they import), later data tables
+                     forms/design.ts), res/<Form>/ (the .resx images they import), data/ (the .inc
+                     tables: form1_data.ts, freekey_arrays.ts)
 tools/               gen.ts (npm run gen): designer.ts, resx.ts and emit.ts turn the decompilation's
-                     forms into src/generated
+                     forms into src/generated, inc.ts its .inc tables
 tests/               Vitest; tests/hardware/ is `npm run test:hw` (real devices from Node, not in npm test)
 docs/PLAN.md         the plan and its status
 ```
@@ -162,7 +168,9 @@ npm install
 npm run dev           # Vite dev server, http://localhost:5173 (from phase 2: ?mock=liteon-phat, a simulated drive)
 npm test              # Vitest
 npm run test:hw       # the hardware tests (tests/hardware/README.md): close the page first; JF_HW_KIT=1 adds
-                      # the CK3i's power and tray, JF_HW_SOAK=N power cycles, JF_HW_NO_DEVICES=1 a dry run
+                      # the CK3i's power and tray, JF_HW_SOAK=N power cycles, JF_HW_NO_DEVICES=1 a dry run,
+                      # JF_HW_WRITE=1 the Lite-On flash round trip (ERASES AND WRITES the drive; only when
+                      # the user asks for that run), JF_HW_SIM=1 that round trip on the simulator
 npm run typecheck     # tsc on tsconfig.json (src) and tsconfig.node.json (tools, tests)
 npm run lint          # ESLint
 npm run format        # Prettier (format:check to check only; src/generated and *.md are left alone)

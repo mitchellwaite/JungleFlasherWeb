@@ -93,7 +93,7 @@ Form1.prototype.IdentifySelectedDrive = async function (this: Form1): Promise<nu
   st = (await ReadReg16(ctx.regs.command)) & 0xff;
   if (st === 0x70 || st === 0x72 || st === 0x73) {
     setDriveLabels(this, 'Drive in Vendor Mode!', '', '', '');
-    // Phase 4: QueryFlashDeviceId, when doDeviceIdCheckBox is checked.
+    if (this.doDeviceIdCheckBox.CheckState === CheckState.Checked) await this.QueryFlashDeviceId();
     this.Cursor = Cursors.Arrow;
     return 0;
   }

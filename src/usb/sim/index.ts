@@ -11,7 +11,10 @@ export * from './adapter';
 export * from './backend';
 export * from './drive';
 export * from './kits';
+export * from './phat';
+export * from './phatimage';
 export * from './profiles';
+export * from './spiflash';
 
 export interface MockBackend {
   backend: SimUsbBackend;

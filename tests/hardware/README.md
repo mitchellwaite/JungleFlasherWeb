@@ -26,9 +26,16 @@ the `usb` npm package (node-usb, WebUSB-shaped), with no browser chooser.
 | `ck3i.hw.test.ts`        | Read-only. The CK3i's standard descriptors, then a vendor read of register 1 and `PortioQuery98`. Writes nothing.                                                                                                                |
 | `kit-power.hw.test.ts`   | **Changes the drive's power and tray** (`JF_HW_KIT=1`): Kit Functions on (which switches the drive on), power off and on, tray open and close, through Form1's kit hooks, seen through the adapter. The tray check is the drive's disc check after the close ("becoming ready", 02/04/01): the DG-16D2S can't report the tray's position. Leaves the drive on with the tray closed. |
 | `soak.hw.test.ts`        | **Power-cycles the drive** `JF_HW_SOAK` times (`JF_HW_SOAK=<N>`), waiting for the drive to be identified after each.                                                                                                              |
+| `liteon-flash.hw.test.ts` | **Erases and rewrites a Lite-On phat's firmware** (`JF_HW_WRITE=1`, the X360USB PRO and the CK3i): FirmwareTool 32 loads the stock Source and the LT-Plus Target and spoofs (or, with `JF_HW_SPOOF=manual`, the Target alone through Manual Spoofing); MTK Flash 32 runs the Lite-On Erase (once more if its wait fails, as a user would), writes, verifies, sends the outro; then Verify Key on the Target. A drive left in vendor mode by a run that stopped gets the Intro button in place of the erase. Each step runs only if the one before passed. With `JF_HW_SIM=1` it runs the same steps on the simulator with synthetic images, touching no device. |
+| `half-tray.hw.test.ts` | **Changes the drive's power and tray** (`JF_HW_HALFTRAY=<ms>`, the X360USB PRO and the CK3i): the CK3i's Close, then its Half button with Half Tray Delay set to that many ms, every CK3i call timestamped (`half-tray-<ms>ms.log`); waits for the drive to come back and leaves the tray where it stopped, for the user to look at (the drive can't report it). |
+| `drive-off.hw.test.ts` | **Changes the drive's power** (`JF_HW_DRIVEOFF=1`, the X360USB PRO and the CK3i): the status register, A8 commands and the version request timed with the drive on, off (the CK3i cuts the power) and starting up, then a power cycle so the drive is left as it was (`drive-off.log`). What docs/PLAN.md bug 24's fix rests on. |
+| `lo83info.hw.test.ts`  | **Changes the drive's power and tray, read-only otherwise** (`JF_HW_LO83=1`, the X360USB PRO, the CK3i, a Lite-On phat with stock 83850C v1 firmware): the LO83info button as a user clicks it (the CK3i's half tray, the A8 and FD 0E 'BENQ' packets, the reads), with no working folder and no Target, and `SendLiteOnErase` replaced by a stub that fails the test if called. Passes when the extracted key passes VerifyDriveKey on the drive; then power-cycles the drive. `Key.bin` is left in the log folder. With `JF_HW_SIM=1` it runs on the simulator (`liteon-phat-83850c`). |
 
-Erase and write tests (later phases) will sit behind `JF_HW_WRITE=1` and run only when the user asks and is
-present. No test reads or prints a DVD key.
+Erase and write tests sit behind `JF_HW_WRITE=1` and run only when the user asks for that run. The flash test
+answers the app's message boxes itself (Yes to the erase's confirms and the drive-match warnings, No to
+anything else) and records each in `liteon-flash-boxes.log`. The app logs the drive key as the original does
+("Key is: ..."); every log written to the log folder has key-like hex strings redacted, and no test prints a
+DVD key.
 
 ## Environment variables
 
@@ -38,10 +45,23 @@ present. No test reads or prints a DVD key.
 | `JF_HW_KIT`          | `1` runs `kit-power.hw.test.ts`.                                                                                                                                                |
 | `JF_HW_SOAK`         | Number of power cycles for `soak.hw.test.ts`; unset or `0` skips it.                                                                                                              |
 | `JF_HW_LOGS`         | Folder for the logs. Default `<temp>/jungleflasherweb-hw/<timestamp>/`. It is outside the repository and printed at the end of a run.                                              |
+| `JF_HW_WRITE`        | `1` runs `liteon-flash.hw.test.ts`, which erases and rewrites the drive's firmware.                                                                                              |
+| `JF_HW_FIRMWARE`     | Folder of the user's firmware images for the flash test. Default `tests/firmware/` (git-ignored: images never go into the repository).                                            |
+| `JF_HW_SOURCE`       | The stock image (the Source), in that folder. Default `Lite-OFW.bin`.                                                                                                            |
+| `JF_HW_TARGET`       | The LT-Plus image (the Target), in that folder. Default `LTPlus-0251-v3.0.bin`.                                                                                                  |
+| `JF_HW_SPOOF`        | `manual`: the flash test spoofs the Target with Manual Spoofing and a random key typed into the dialog (no Source); `Key.bin` with that key is left in the log folder. Default: Spoof Source to Target. |
+| `JF_HW_ENTRY`        | `intro`: the flash test enters vendor mode with the Intro button, for a drive whose firmware takes the vendor intro. Not an LT-Plus phat: LT-Plus 3.0 refuses it (0x51), and goes into vendor mode by the Lite-On Erase like a stock drive. Default: the Lite-On Erase. |
+| `JF_HW_HALFTRAY`     | A Half Tray Delay in ms (the original's default is 250): runs `half-tray.hw.test.ts` with it, and makes `lo83info.hw.test.ts` use it (after closing the tray first). The user's DG-16D2S needs 500 (2026-12-12).                                                                              |
+| `JF_HW_DRIVEOFF` | `1` runs `drive-off.hw.test.ts`. |
+| `JF_HW_LO83`         | `1` runs `lo83info.hw.test.ts`.                                                                                                                                                 |
+| `JF_HW_SIM`          | `1`: the flash test and the LO83info test run on the simulator (a stock phat, or the 83850C one, and a CK3i), whatever is attached; the flash test with synthetic images. |
 | `JF_HW_NO_DEVICES`   | `1`: the backend reports no devices and never loads the `usb` package. A self-check that touches no hardware: `JF_HW_NO_DEVICES=1 npx vitest run --config vitest.hardware.config.ts` must skip every file. |
 
 ## Output
 
 In the log folder: `<test name>.log` (the app's log, for each Form1-based test), `kit-power - observations.log`
 (what the drive reported at each step; docs/PLAN.md 3b has what was measured on 2026-12-12), `ck3i.log`, and
-`timings.json` (register round trips, time to identify after power on, each soak cycle).
+`timings.json` (register round trips, time to identify after power on, each soak cycle; for the flash test the
+images' MD5s and subtypes, the flash chip, the erase and write times). The flash test also leaves
+`liteon-flash.log`, `liteon-flash-boxes.log`, `liteon-flash-drive-after.log` (the drive's labels after the
+outro) and `Lite_CFW.bin` (the spoofed Target it wrote, to retry from).

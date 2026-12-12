@@ -712,10 +712,15 @@ describe('the CK3 Pro', () => {
       expect(await press(s, 'quit')).toEqual(['1.MTK-Flash', ' 1.Benq-UnLock']);
       await walk(s, 'down', 'down', 'down', 'down', 'down', 'ok');
       expect(shown(lcdOf(s))).toEqual([' 6.Outro', QUIT_OK]);
-      // OK on the entry: its operation (phase 4), then the title waits 1.5 s and comes back.
+      // OK on the entry: its operation, SendVendorOutro, whose own 1.5 s wait is let go here; then the title
+      // waits 1.5 s and comes back.
+      const before = time.held.length;
       lcdOf(s).pressButton(BUTTON.down);
+      await vi.waitFor(() => expect(time.held.length).toBeGreaterThan(before));
+      time.held.splice(before, 1)[0]?.();
       await vi.waitFor(() => expect(s.form.ck3cpMenuLevel).toBe(0));
-      await vi.waitFor(() => expect(time.held.length).toBeGreaterThan(1));
+      await vi.waitFor(() => expect(time.held.length).toBeGreaterThan(before));
+      expect(s.form.logTextBox.Text).toContain('Sending Vendor Outro to port ');
       expect([s.form.ck3cpMenuLevel, s.form.ck3cpMenuIndex, s.form.ck3cpSubMenuIndex]).toEqual([0, 1, 1]);
       // The Outro entry shows the drive while it waits.
       expect(s.form.ck3cpLine1).toBe('PLDS     7485');

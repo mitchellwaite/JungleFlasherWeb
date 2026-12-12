@@ -5,6 +5,9 @@
 // are met so that DetectDriveMake finds each drive. The synthetic keys will not pass JungleFlasher's
 // VerifyDriveKey, so the Hitachi and Samsung probes see "key read succeeded, key not verified".
 
+import { inq7485_l, inq8385_cd } from '../../generated/data/form1_data';
+import type { PhatOptions } from './phat';
+
 /** What a simulated drive is: an ATAPI drive, an ATA hard disk, or nothing on the channel. */
 export interface DriveProfile {
   readonly name: string;
@@ -23,6 +26,11 @@ export interface DriveProfile {
   readonly samsungKey?: Uint8Array;
   /** The BenQ probe (FD 0F 'BENQ' ...) is accepted. */
   readonly benq?: boolean;
+  /**
+   * A Lite-On phat's vendor mode, SPI flash and key challenge (phat.ts). Its flash holds a synthetic stock image;
+   * the vendor intro (0x2A) answers 0x52, and only the Lite-On Erase (0x2E) plus a power cycle gets 0x72.
+   */
+  readonly phat?: PhatOptions;
 }
 
 export const INQUIRY_LENGTH = 116;
@@ -40,7 +48,8 @@ function buildInquiry(identity: string, barcode?: { at: number; text: string }):
   data[0] = 0x05;
   data[1] = 0x80;
   data[2] = 0x00;
-  data[3] = 0x02;
+  // 0x32: what JungleFlasher takes for a real drive's plain INQUIRY (RequestIxtremeDriveKey, DumpFile's Inquiry.bin check).
+  data[3] = 0x32;
   data[4] = 111;
   data[5] = 0x00;
   data[6] = 0x00;
@@ -61,6 +70,19 @@ function atapi(name: string, identity: string, rest: Partial<DriveProfile> = {})
 const PHAT_BARCODE = 'D600CGSYNTHETIC00'; // 6 + 11 = 17
 const SLIM_BARCODE = 'SYNTHETICSLIM0000'; // 9 + 4 + 4 = 17
 
+/**
+ * A Lite-On phat's INQUIRY from JungleFlasher's own table of it (inq7485_l, inq8385_cd: what ParseFirmwareImage
+ * compares a dump's or a dummy's 36 bytes at 0x2E00 with): its first 42 bytes ([4] 0x5B, then the identity,
+ * "74850C" or "83850C" at [32], "A0" and "A1" at [38] and [40]), then the synthetic barcode at [42], spaces after.
+ * So a Dummy.bin built from it parses as the drive's own revision.
+ */
+function phatInquiryFromTable(table: Uint8Array): Uint8Array {
+  const data = new Uint8Array(INQUIRY_LENGTH).fill(0x20);
+  data.set(table.subarray(0, 42));
+  for (let i = 0; i < PHAT_BARCODE.length; i++) data[42 + i] = PHAT_BARCODE.charCodeAt(i);
+  return data;
+}
+
 function withBarcode(base: DriveProfile, at: number, text: string): DriveProfile {
   return { ...base, inquiry: buildInquiry(base.identity ?? '', { at, text }) };
 }
@@ -69,7 +91,37 @@ const HITACHI_KEY = patternKey(0x5a, 0xa5);
 const SAMSUNG_KEY = patternKey(0xa5, 0x5a);
 
 export const PROFILES: Readonly<Record<string, DriveProfile>> = {
-  'liteon-phat': withBarcode(atapi('liteon-phat', 'PLDS    DG-16D2S        7485'), 42, PHAT_BARCODE),
+  // The sim's choice of default: a stock drive. Its vendor intro answers 0x52 (the key can be read) and the flash
+  // is reached only after the Lite-On Erase and a power cycle (or with a blank chip, below).
+  'liteon-phat': {
+    ...withBarcode(atapi('liteon-phat', 'PLDS    DG-16D2S        7485'), 42, PHAT_BARCODE),
+    phat: {},
+  },
+  // The same drive after an iXtreme or LT-Plus flash: its firmware answers the vendor intro with 0x72 (SPI mode).
+  'liteon-phat-ixtreme': {
+    ...withBarcode(atapi('liteon-phat-ixtreme', 'PLDS    DG-16D2S        7485'), 42, PHAT_BARCODE),
+    phat: { firmwareAcceptsIntro: true },
+  },
+  // The same drive with blank flash (after a Lite-On Erase and a power cycle): only the boot ROM answers, and the
+  // vendor intro gives 0x72.
+  'liteon-phat-blank': {
+    ...withBarcode(atapi('liteon-phat-blank', 'PLDS    DG-16D2S        7485'), 42, PHAT_BARCODE),
+    phat: { image: 'blank' },
+  },
+  // A stock drive that DVDKey32 and LO83info can get its key from (phat.ts, "the key exploit"): its INQUIRY is
+  // JungleFlasher's own table's for the 74850C or the 83850C (the version LO83info looks for, v1 firmware) with the
+  // synthetic barcode; its Lite-On INQUIRY is not one of the v2 or 7491 ones. Everything else is the `liteon-phat`
+  // drive's.
+  'liteon-phat-74850c': {
+    ...withBarcode(atapi('liteon-phat-74850c', 'PLDS    DG-16D2S        7485'), 42, PHAT_BARCODE),
+    inquiry: phatInquiryFromTable(inq7485_l),
+    phat: { exploitable: true },
+  },
+  'liteon-phat-83850c': {
+    ...withBarcode(atapi('liteon-phat-83850c', 'PLDS    DG-16D2S        8385'), 42, PHAT_BARCODE),
+    inquiry: phatInquiryFromTable(inq8385_cd),
+    phat: { exploitable: true },
+  },
   'liteon-slim': withBarcode(atapi('liteon-slim', 'PLDS    DG-16D4S        9504'), 96, SLIM_BARCODE),
   'liteon-slim2': withBarcode(atapi('liteon-slim2', 'PLDS    DG-16D5S        1175'), 96, SLIM_BARCODE),
   benq: atapi('benq', 'PBDS    VAD6038         0442', { benq: true }),

@@ -1,9 +1,12 @@
 // A simulated Xecuter X360USB PRO or Bad Ass at the WebUSB level (UsbDeviceLike), with an ATA channel and a
 // drive behind it (drive.ts). The libusb shim, the ATA layer and Form1 run on it unchanged.
 //
-// The protocol is ata.cpp's (docs/PLAN.md, "The X360USB PRO's protocol"). The vendor packets 51 to 56, 71 to
-// 74, 81 to 87, 93 and 94 come in later phases; until then they are recorded as unrecognised and get no
-// reply. The version (default 1.0) is the simulator's, not a real firmware version.
+// The protocol is ata.cpp's (docs/PLAN.md, "The X360USB PRO's protocol"). The Lite-On phat's vendor packets
+// (50, 51, 52, 'S', 'T', 'c', 'd', 93: handlePhat below) are answered from the drive's vendor mode; the other
+// vendor packets (55, 56, 71 to 74, 81 to 87, 94) come in later phases and until then are recorded as
+// unrecognised and get no reply. A8 and FD are echoed; on a drive the key exploit of DVDKey32 and LO83info works on
+// they are also put to it as ATAPI packets (drive.packetFromAdapter; sim's choice: the other drives never see them, so
+// their state is as before). The version (default 1.0) is the simulator's, not a real firmware version.
 
 import {
   type UsbDeviceLike,
@@ -20,8 +23,21 @@ export const MAX_PACKET = 64;
 /** Commands with a one-byte echo as their reply (SendX360UsbCommand). */
 const ECHO_COMMANDS = new Set([0x01, 0x02, 0x05, 0x06, 0x07, 0x08, 0x09, 0xa8, 0xfd, 0xfe]);
 
-/** The vendor page writes are longer than 64 bytes (a WebUSB transfer may be: the host splits it). Later phases. */
-const LONG_OUT_COMMANDS = new Set([0x54, 0x74, 0x87]);
+/**
+ * What the adapter's A8 and FD commands put to the drive: the ATAPI packets the host's register-level code sends
+ * (ReadDriveKeyViaComPort's `packet` and `benq`). Sim's choice, from the host code's port > 0 branch.
+ */
+/**
+ * How long the adapter waits for a busy or unpowered drive before it gives up on an A8 or FD and echoes it anyway,
+ * the drive never having had it: 617.5 ms, measured 2026-12-12 (tests/hardware/drive-off.hw.test.ts, docs/PLAN.md
+ * bug 24). A real timer, not the app's sleep, so that tests see the time it takes.
+ */
+export const ADAPTER_GIVE_UP_MS = 617;
+const PACKET_A8 = Uint8Array.of(0xa8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+const PACKET_FD_BENQ = Uint8Array.of(0xfd, 0x0e, 0x42, 0x45, 0x4e, 0x51, 0, 0, 0, 0, 0, 0);
+
+/** The vendor page writes are longer than 64 bytes (a WebUSB transfer may be: the host splits it). */
+const LONG_OUT_COMMANDS = new Set([0x54, 0x64, 0x74, 0x87]);
 
 export type FaultKind = 'no-reply' | 'short-reply' | 'stall';
 
@@ -50,6 +66,12 @@ export interface SimX360Options {
   version?: { major: number; minor: number };
   /** Milliseconds before each reply is queued. Default 0 (queued at once). */
   latencyMs?: number;
+  /**
+   * How long the adapter waits for the SPI chip to finish a page program before it gives up and answers 'T' or 'd'
+   * with a failure, in ms. Default 500. (The real adapter's wait is not known: the sim's choice; it is below the
+   * host's 1 s timeout for 'T'.)
+   */
+  spiWaitMs?: number;
 }
 
 interface Reply {
@@ -80,6 +102,7 @@ export class SimX360Device implements UsbDeviceLike {
   readonly drive: SimDrive;
   version: { major: number; minor: number };
   latencyMs: number;
+  spiWaitMs: number;
 
   /** Every packet received and reply queued, oldest first. */
   readonly log: PacketLogEntry[] = [];
@@ -102,12 +125,15 @@ export class SimX360Device implements UsbDeviceLike {
   private replies: Reply[] = [];
   private waiters: Waiter[] = [];
   private faults: Fault[] = [];
+  /** Time the packet being handled took inside the adapter (a wait for the chip), added to its reply's latency. */
+  private extraDelayMs = 0;
 
   constructor(options: SimX360Options) {
     this.productId = options.productId ?? X360USB_PRO_PRODUCT_ID;
     this.drive = options.drive;
     this.version = options.version ?? { major: 1, minor: 0 };
     this.latencyMs = options.latencyMs ?? 0;
+    this.spiWaitMs = options.spiWaitMs ?? 500;
   }
 
   get opened(): boolean {
@@ -252,14 +278,30 @@ export class SimX360Device implements UsbDeviceLike {
 
   private receive(packet: Uint8Array): void {
     this.record('out', packet);
+    this.process(packet);
+  }
+
+  private process(packet: Uint8Array): void {
     const command = packet[0] ?? 0;
+    if ((command === 0xa8 || command === 0xfd) && !this.drive.readyForCommand) {
+      // A busy or unpowered drive: the adapter waits ADAPTER_GIVE_UP_MS, gives up and echoes the command.
+      this.lastCommand = command;
+      const reply = Uint8Array.of(command);
+      this.record('in', reply);
+      const epoch = this.epoch;
+      setTimeout(() => {
+        if (epoch === this.epoch) this.deliver({ data: reply, status: 'ok' });
+      }, ADAPTER_GIVE_UP_MS);
+      return;
+    }
+    this.extraDelayMs = 0;
     const reply = this.handle(command, packet);
     if (reply === null) {
       this.unrecognized.push(packet);
       this.record('unrecognized', packet);
       return;
     }
-    this.queueReply(reply);
+    this.queueReply(reply, this.extraDelayMs);
   }
 
   /** The reply to a packet, or null if there is none to give (an unknown command). */
@@ -269,6 +311,8 @@ export class SimX360Device implements UsbDeviceLike {
       this.lastCommand = command;
       if (command === 0x01) this.released = true;
       else if (command === 0x02) this.released = false;
+      else if (command === 0xa8 && this.drive.phat?.exploitable) this.drive.packetFromAdapter(PACKET_A8);
+      else if (command === 0xfd && this.drive.phat?.exploitable) this.drive.packetFromAdapter(PACKET_FD_BENQ);
       return Uint8Array.of(command);
     }
     if (command >= 0x10 && command <= 0x18) {
@@ -293,7 +337,104 @@ export class SimX360Device implements UsbDeviceLike {
       this.drive.writeData(packet.subarray(2, 2 + len));
       return Uint8Array.of(0x41, len);
     }
-    return null;
+    return this.handlePhat(command, packet);
+  }
+
+  /**
+   * The Lite-On phat's packets: the adapter does the register work itself (the vendor command, the wait for the
+   * drive's status to equal `ready`) and answers with the status it saw at [2], so the host's check
+   * `reply[2] == ready` fails exactly when the drive isn't in the vendor mode the host expects. Where the real
+   * adapter firmware is unknown the sim guesses (marked "sim's guess"):
+   * - 50 read vendor bytes: [50, ready, 0, length, addr lo, hi] -> [50, 0, status, length, addr lo, hi, data...].
+   * - 51 write vendor bytes: [51, ready, 0, length, addr lo, hi, data...] -> 6 bytes as the above, no data.
+   * - 52 SPI exec: [52, ready, 0, features, count, mid, high] -> 7 bytes [52, 0, status, features, count, mid, high].
+   * - 'S' (53) and 'c' (63), 93: the 256 bytes the SPI chip clocked in after the four out bytes (the buffer from
+   *   offset 4), for 93 the key block (key mode): five 64-byte packets, each a 6-byte header [command, index,
+   *   status, 0, 0, 0] and 58 data bytes ('c': 56) except the last (24; 'c' 32): 286 bytes ('c': 294). Sim's guess:
+   *   the headers' other bytes.
+   * - 'T' (54): [54, ready, block (260: 02, bank, page, 00, 256 data)] -> [54, status]: the adapter sends WREN,
+   *   the page program with the block as its out bytes, and waits for the chip (up to `spiWaitMs`); on a failure
+   *   (the chip didn't finish, or the drive isn't in SPI mode) it answers [54, 0xFF], and 'd' (64) the same with
+   *   the block at 4 and the reply [64, 'X', 0, 0, 0, 0] (a failure [64, 0, ...]).
+   */
+  private handlePhat(command: number, packet: Uint8Array): Uint8Array | null {
+    const drive = this.drive;
+    const phat = drive.phat;
+    const ready = packet[1] ?? 0;
+    const status = drive.peekStatus();
+    const header = (length: number): Uint8Array => {
+      const reply = new Uint8Array(length);
+      reply[0] = command;
+      reply[2] = status;
+      return reply;
+    };
+    switch (command) {
+      case 0x50: {
+        const length = packet[3] ?? 0;
+        const addr = (packet[4] ?? 0) | ((packet[5] ?? 0) << 8);
+        const reply = header(length + 6);
+        reply[3] = length;
+        reply[4] = packet[4] ?? 0;
+        reply[5] = packet[5] ?? 0;
+        if (phat && status === ready)
+          for (let i = 0; i < length; i++) reply[6 + i] = phat.vendorRead(addr + i);
+        return reply;
+      }
+      case 0x51: {
+        const length = packet[3] ?? 0;
+        const addr = (packet[4] ?? 0) | ((packet[5] ?? 0) << 8);
+        const reply = header(6);
+        reply[3] = length;
+        reply[4] = packet[4] ?? 0;
+        reply[5] = packet[5] ?? 0;
+        if (phat && status === ready)
+          for (let i = 0; i < length; i++) phat.vendorWrite(addr + i, packet[6 + i] ?? 0);
+        return reply;
+      }
+      case 0x52: {
+        const reply = header(7);
+        reply.set(packet.subarray(3, 7), 3);
+        if (phat && status === ready)
+          phat.spiExec(packet[3] ?? 0, packet[4] ?? 0, packet[5] ?? 0, packet[6] ?? 0);
+        return reply;
+      }
+      case 0x53:
+      case 0x63:
+      case 0x93: {
+        const chunk = command === 0x63 ? 56 : 58;
+        const last = 256 - 4 * chunk; // 24, or 32 for 'c'
+        const reply = new Uint8Array(4 * 64 + 6 + last);
+        const data = new Uint8Array(256);
+        if (phat && status === ready) {
+          if (command === 0x93) data.set(phat.keyBlock());
+          else for (let i = 0; i < 256; i++) data[i] = phat.vendorRead(0x8804 + i);
+        }
+        for (let k = 0; k < 5; k++) {
+          const base = k * 64;
+          reply[base] = command;
+          reply[base + 1] = k;
+          reply[base + 2] = status;
+          const size = k < 4 ? chunk : last;
+          reply.set(data.subarray(k * chunk, k * chunk + size), base + 6);
+        }
+        return reply;
+      }
+      case 0x54:
+      case 0x64: {
+        const long = command === 0x64;
+        const block = packet.slice(long ? 4 : 2, long ? 264 : 262);
+        let success = false;
+        if (phat && status === ready && status === 0x72) {
+          const result = phat.programPage(block, this.spiWaitMs);
+          success = result.ok;
+          this.extraDelayMs = result.waitedMs;
+        }
+        if (long) return Uint8Array.of(0x64, success ? 0x58 : 0, 0, 0, 0, 0);
+        return Uint8Array.of(0x54, success ? status : 0xff);
+      }
+      default:
+        return null;
+    }
   }
 
   private takeFault(): FaultKind | undefined {
@@ -303,7 +444,7 @@ export class SimX360Device implements UsbDeviceLike {
     return fault.kind;
   }
 
-  private queueReply(data: Uint8Array): void {
+  private queueReply(data: Uint8Array, extraDelayMs = 0): void {
     const fault = this.takeFault();
     // A faulted packet still had its effect on the drive; only the reply is lost or damaged.
     if (fault === 'no-reply') {
@@ -318,12 +459,13 @@ export class SimX360Device implements UsbDeviceLike {
             status: 'ok',
           };
     this.record('in', reply.data, fault);
-    if (this.latencyMs <= 0) {
+    const delayMs = this.latencyMs + extraDelayMs;
+    if (delayMs <= 0) {
       this.deliver(reply);
       return;
     }
     const epoch = this.epoch;
-    void sleep(this.latencyMs).then(() => {
+    void sleep(delayMs).then(() => {
       if (epoch === this.epoch) this.deliver(reply);
     });
   }

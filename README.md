@@ -14,15 +14,23 @@ to drives only through a USB adapter that gives register-level ("PortIO mode") a
 ## Status
 
 Phases 0 to 3 of [docs/PLAN.md](docs/PLAN.md) are done, except for the side-by-side screenshot
-comparison with the original. The app shows JungleFlasher's window, its four tabs and nine dialogs in
+comparison with the original, and so is phase 4's Lite-On phat (DG-16D2S), and the rest of the DVDKey 32
+tab but SlimKey (phase 9, brought forward). The app shows JungleFlasher's window, its four tabs and nine dialogs in
 Windows XP's Luna look, with its settings, log, working folder and shortcuts. It finds the X360USB PRO
 (or Bad Ass) over WebUSB, lists it as an I/O port and identifies the drive behind it (vendor, model,
 firmware, make) as JungleFlasher does, tested with a real X360USB PRO and a Lite-On DG-16D2S. Xecuter's
 CK3i switches the drive's power and opens and closes its tray from the CK3i buttons and the kit menu,
 tested with a real CK3i; the CK3 Pro's LCD and buttons work on the simulator, and wait for a real one.
-Nothing reads or writes a drive's flash yet.
 
-Next come the functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, then the rest of
+For a Lite-On DG-16D2S the app has JungleFlasher's whole phat path: FirmwareTool 32 opens, parses, spoofs
+and saves firmware images; DVDKey 32 reads the drive key and saves `Key.bin`, `Inquiry.bin`,
+`Identify.bin`, `Serial.bin` and `Dummy.bin`; MTK Flash 32 does the vendor intro and outro, the flash ID,
+read, erase, write and verify, the SPI lock, the Lite-On Erase and the auto-flashes. A full round trip (a
+stock dump spoofed into LT-Plus 3.0, Lite-On Erase, write, outro, Verify Key) has been run on a real
+DG-16D2S with the X360USB PRO and the CK3i. The firmware images themselves are the user's: the app
+recognises them by JungleFlasher's MD5s and ships none.
+
+Next come the Lite-On slims (DG-16D4S, DG-16D5S), then BenQ, Samsung and Hitachi, then the rest of
 JungleFlasher.
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
@@ -101,8 +109,10 @@ npm run build      # static site in dist/
 npm run test:hw    # tests against the real adapter, CK3i and drive (tests/hardware/README.md)
 ```
 
-With `?mock=liteon-phat` in the URL the app runs against a simulated X360USB PRO, without hardware. The
-other simulated drives are `liteon-slim`, `liteon-slim2`, `benq`, `samsung`, `hitachi`, `hitachi-79`,
+With `?mock=liteon-phat` in the URL the app runs against a simulated X360USB PRO, without hardware: a
+stock phat, whose flash a Lite-On Erase opens (`liteon-phat-ixtreme` answers the vendor intro at once,
+`liteon-phat-blank` has an erased flash; `liteon-phat-74850c` and `liteon-phat-83850c` give their key to
+DVDKey32 and LO83info, with `&kit=ck3i` for the half tray and DVDKey32's serial line). The other simulated drives are `liteon-slim`, `liteon-slim2`, `benq`, `samsung`, `hitachi`, `hitachi-79`,
 `hdd` and `no-drive`; add `&adapter=badass` (or `both`) for the Bad Ass, and `&granted=0` to start as if
 the adapter had never been picked. `&kit=ck3i`, `ck3pro` or `both` adds simulated kits wired to the drive
 (`&kitgranted=0`: not yet picked); `jfSim.kits.ck3proLcd.pressButton(n)` in the console presses the CK3

@@ -115,6 +115,11 @@ export abstract class SimPl2303 implements SimDevice {
     return this.isOpen;
   }
 
+  /** The port is open and its interface claimed: what a serial line needs to be heard (the key exploit's frame). */
+  get portOpen(): boolean {
+    return this.isOpen && this.claimed;
+  }
+
   /** The register's value (0 if never written). */
   register(reg: number): number {
     return this.registers.get(reg) ?? 0;
@@ -446,6 +451,20 @@ export class SimCk3i extends SimPl2303 {
     this.drive = options.drive;
     // The kit's register state holds from the moment it is wired to the drive: at rest, the drive is off.
     this.onRegisterWrite(REG_BITS);
+    // The drive's serial line is wired to this PL2303 (the key exploit's frame, DVDKey32): sim's choice.
+    this.drive.onSerial((bytes) => this.fromDriveSerial(bytes));
+  }
+
+  /**
+   * What the drive sends on its serial line lands on bulk IN, only while the port is open and the line is set as
+   * ReadDriveKeyViaComPort sets it: 115200 baud, 8 data bits, no parity, one stop bit. At any other setting the
+   * receiver would see garbage, which the sim doesn't produce: nothing arrives (sim's choice).
+   */
+  private fromDriveSerial(bytes: Uint8Array): void {
+    const line = this.lineCoding;
+    if (!this.portOpen) return;
+    if (line.baud !== 115200 || line.dataBits !== 8 || line.parity !== 0 || line.stopBits !== 0) return;
+    this.sendBulkIn(bytes);
   }
 
   protected override onRegisterWrite(reg: number): void {

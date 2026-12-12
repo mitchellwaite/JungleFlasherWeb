@@ -1299,8 +1299,8 @@ Form1.prototype.HandleCk3cpMenuButton = async function (this: Form1, button: num
   const powerOff = 'Power Off';
   const powerCycle = 'Power Cycle';
   // A menu entry that starts a drive operation: the original runs it here, on the button thread, then goes back
-  // to the title. The operations are later phases' (a comment names each); they will go through runOperation,
-  // awaited here so the title waits for them as it did. The menu goes back to the top either way.
+  // to the title. Here it goes through runOperation, awaited so the title waits for it as it did; those of later
+  // phases are a comment naming each. The menu goes back to the top either way.
   const backToTitle = async (): Promise<void> => {
     this.ck3cpMenuLevel = 0;
     this.ck3cpMenuIndex = 1;
@@ -1337,23 +1337,26 @@ Form1.prototype.HandleCk3cpMenuButton = async function (this: Form1, button: num
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 3) {
-      // Phase 4: SendLiteOnErase (as an operation)
+      // The menu's thread ran it at once; here it waits its turn as an operation, as a button's click does.
+      await this.runOperation(() => this.SendLiteOnErase());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 4) {
-      // Phase 5: SendBasicVendorIntro (as an operation)
+      await this.runOperation(() => this.SendBasicVendorIntro());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 5) {
       this.ck3cpMenuLevel = 0;
       this.ck3cpMenuIndex = 1;
       this.ck3cpSubMenuIndex = 1;
-      // The original finds the hidden "EasyToFindSource" window and sends it the text "DoBadFlash": the
-      // single-instance hand-off, dropped (docs/PLAN.md, decision 8). Phase 4 decides what Bad-Flash does here.
+      // The original sends the text "DoBadFlash" to its hidden "EasyToFindSource" box (the single-instance
+      // hand-off, dropped: docs/PLAN.md, decision 8), whose TextChanged runs SendVendorIntroAndDeviceId on the
+      // window's thread and only then lets SendMessage return. Here that call is made directly, as an operation.
+      await this.runOperation(() => this.SendVendorIntroAndDeviceId());
       await this.RestoreCk3cpLcdTitleLater();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 6) {
-      // Phase 4: SendVendorOutro (as an operation)
+      await this.runOperation(() => this.SendVendorOutro());
       this.ck3cpMenuLevel = 0;
       this.ck3cpMenuIndex = 1;
       this.ck3cpSubMenuIndex = 1;
@@ -1362,19 +1365,19 @@ Form1.prototype.HandleCk3cpMenuButton = async function (this: Form1, button: num
       await this.RestoreCk3cpLcdTitleLater();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 2 && this.ck3cpSubMenuIndex === 1) {
-      // Phase 9: ExtractDvdKey32Files (as an operation)
+      await this.runOperation(() => this.ExtractDvdKey32Files());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 2 && this.ck3cpSubMenuIndex === 2) {
-      // Phase 9: RunLo83InfoExtraction (as an operation)
+      await this.runOperation(() => this.RunLo83InfoExtraction());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 2 && this.ck3cpSubMenuIndex === 3) {
-      // Phase 9: CreateDummyFromIxtreme (as an operation)
+      await this.runOperation(() => this.CreateDummyFromIxtreme());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 2 && this.ck3cpSubMenuIndex === 4) {
-      // Phase 9: CreateDummyFromKeyDb (as an operation)
+      await this.runOperation(() => this.CreateDummyFromKeyDb());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 3 && this.ck3cpSubMenuIndex === 1) {
