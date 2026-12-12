@@ -1,0 +1,141 @@
+/* The Windows XP Luna (blue) look (docs/PLAN.md, decision 3). WinForms' default font is Microsoft Sans
+   Serif 8.25 pt, 11 px at 96 DPI; SystemColors.Control is #ECE9D8 under Luna.
+   A fixed dialog's frame is 3 px and its caption 26 px: Form1's MinimumSize, 688 x 608 around a
+   682 x 576 client area, is exactly that. */
+
+:root {
+  --jf-font: 'Microsoft Sans Serif', Tahoma, Arial, sans-serif;
+  --jf-font-size: 11px;
+  --jf-control: #ece9d8;
+  --jf-control-text: #000;
+  --jf-window: #fff;
+  --jf-desktop: #004e98;
+  --jf-frame: 3px;
+  --jf-caption: 26px;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--jf-desktop);
+  font-family: var(--jf-font);
+  font-size: var(--jf-font-size);
+  color: var(--jf-control-text);
+}
+
+/* The frame: Luna's blue border, lit on its top and left edges. */
+.jf-window {
+  display: inline-flex;
+  flex-direction: column;
+  padding: 0 var(--jf-frame) var(--jf-frame);
+  border-radius: 8px 8px 0 0;
+  background: #0855dd;
+  box-shadow:
+    inset -1px -1px #00138c,
+    inset 1px 1px #0831d9,
+    inset -2px -2px #001ea0,
+    inset 2px 2px #166aee,
+    inset -3px -3px #003bda,
+    inset 3px 3px #0855dd,
+    3px 4px 14px rgb(0 0 0 / 0.45);
+  user-select: none;
+}
+
+/* The caption runs across the frame's width, so it reaches out over the side borders. */
+.jf-caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: calc(var(--jf-frame) + var(--jf-caption));
+  margin: 0 calc(-1 * var(--jf-frame));
+  padding: var(--jf-frame) 5px 0 6px;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(
+    180deg,
+    #0997ff 0%,
+    #0053ee 8%,
+    #0050ee 40%,
+    #0066ff 88%,
+    #0066ff 93%,
+    #005bff 95%,
+    #003dd7 96%,
+    #003dd7 100%
+  );
+  box-shadow:
+    inset 1px 1px #3d95ff,
+    inset -1px 0 #001ea0;
+}
+
+.jf-caption-icon {
+  flex: none;
+}
+
+.jf-caption-text {
+  flex: 1;
+  overflow: hidden;
+  font:
+    bold 13px 'Trebuchet MS',
+    Tahoma,
+    sans-serif;
+  color: #fff;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 1px 1px #0f1089;
+}
+
+.jf-caption-buttons {
+  display: flex;
+  gap: 2px;
+}
+
+.jf-caption-button {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 21px;
+  height: 21px;
+  border: 1px solid #fff;
+  border-radius: 3px;
+  background: radial-gradient(
+    circle at 90% 90%,
+    #0054e9 0%,
+    #2263d5 55%,
+    #4479e4 70%,
+    #a3bbec 90%,
+    #fff 100%
+  );
+  box-shadow: inset 0 -1px 2px rgb(0 0 0 / 0.25);
+}
+
+.jf-caption-close {
+  background: radial-gradient(
+    circle at 90% 90%,
+    #cc4600 0%,
+    #dc6527 55%,
+    #cd7546 70%,
+    #ffccb2 90%,
+    #fff 100%
+  );
+}
+
+.jf-caption-button svg {
+  display: block;
+}
+
+.jf-caption-button.jf-disabled svg {
+  opacity: 0.4;
+}
+
+.jf-client {
+  position: relative;
+  overflow: hidden;
+  background: var(--jf-control);
+}

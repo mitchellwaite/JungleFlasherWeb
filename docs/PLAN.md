@@ -13,7 +13,7 @@ commit `4f52a63`.
 
 | Phase | What | State |
 |---|---|---|
-| 0 | Scaffold, generators | not started |
+| 0 | Scaffold, generators | done (2026-12-12) |
 | 1 | The UI: every form, static, plus the behaviour that needs no drive | not started |
 | 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | not started |
 | 3 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | not started |
@@ -37,8 +37,12 @@ These are my choices; each can be changed before the phase that depends on it st
    `Visible`, `Enabled`, `FlatStyle`, `BackColor`, `ReadOnly`, `Multiline`, `ScrollBars`, `Checked`,
    `Image`, `ContextMenu`, `TabIndex`), so a generator can reproduce all 11 forms exactly, and any
    mismatch is fixed once, in the generator.
-3. **Look: Windows 7.** The original uses `FlatStyle::System` and a Common Controls 6 manifest, so it
-   took the OS theme; the screenshots most people know are Windows 7. One stylesheet holds the theme.
+3. **Look: Windows XP Luna, blue** (the user's choice, 2026-12-12). The original uses `FlatStyle::System`
+   and a Common Controls 6 manifest, so it took the OS theme; Luna is the one it was made under. One
+   stylesheet holds the theme (`src/forms/theme.css`): the blue frame and caption, Luna's caption
+   buttons, `SystemColors.Control` as Luna's `#ECE9D8`, a fixed dialog's 3 px frame and 26 px caption
+   (Form1's 688 x 608 MinimumSize around its 682 x 576 client area is exactly that). The phase 1
+   fidelity screenshots should come from the XP VM with Luna on.
    Font: Microsoft Sans Serif 8.25 pt (11 px), as WinForms' default, with Tahoma and Arial as fallbacks.
 4. **The window is drawn as a window**: a 682 x 576 client area with a title bar, centred in the page, so
    the ten dialogs can open over it as modal windows the way they do on the desktop.
@@ -133,19 +137,34 @@ click: the port group's X360USB picture becomes that button.
 
 ## Phase 0: scaffold
 
-- `package.json`, Vite, TypeScript strict, Vitest, ESLint and Prettier, `index.html`, `src/main.ts`.
-- `tools/`: Node scripts, run by `npm run gen`, reading `..\JungleFlasherDecomp\src\JungleFlasher`
-  (Windows-1252):
-  - `gen-ui`: parses each form's `InitializeComponent` into a control tree (type, name, parent,
-    properties, event hookups, `Controls->Add` order) and writes `src/generated/ui/<Form>.ts`, typed, so
-    `form1.mtkWriteFlashButton` is checked by the compiler. `Controls->Add` order is z-order (first
-    added is on top), so the DOM order is reversed.
-  - `gen-assets`: the `.resx` images (`bytearray.base64`: the bitmaps) and icons (`binary.base64`,
-    .NET-serialized: unwrap the icon bytes) to `public/assets/`.
-  - `gen-data`: the `.inc` tables and other byte arrays and hash tables to `src/generated/data/`,
-    when a phase needs them.
-- Done when: `npm run dev` shows an empty 682 x 576 window titled as decided, `npm test` and
-  `npm run typecheck` pass.
+Done (2026-12-12). What was built:
+
+- `package.json` (TypeScript 6.0, Vite 8.4, Vitest 5.1, ESLint 10 with typescript-eslint, Prettier 3),
+  `tsconfig.json` (the app) and `tsconfig.node.json` (tools, tests, config), `index.html`, `src/main.ts`.
+  Node 22.18 or later: the tools are TypeScript run by Node directly (its type stripping), so they import
+  each other with `.ts` and use only erasable syntax.
+- `tools/gen.ts` (`npm run gen`) reads the decompilation's `src/JungleFlasher` (`../JungleFlasherDecomp`,
+  or `JF_DECOMP`; Windows-1252; it refuses the Managed C++ of the `master` branch) and writes:
+  - `src/generated/ui/<Form>.ts` for each of the 11 forms (`tools/designer.ts`): every component of
+    `InitializeComponent` with its type, constructor arguments, properties in order, child controls in
+    `Controls->Add` order (the first added is on top, so the DOM order will be reversed), `AddRange`
+    collections, event hookups and calls (`SetToolTip`), as `as const satisfies FormDesign`
+    (`src/forms/design.ts`), so `Form1.components.mtkWriteFlashButton.type` is `'Button'` to the
+    compiler. Every statement must be one it knows, every reference must resolve and every control
+    must have one parent, or it fails. 476 components; Form1 has 348.
+  - `src/generated/res/<Form>/`: the 22 images and icons the designs load from the `.resx`
+    (`tools/resx.ts`). All are stored as raw files (PNG, BMP, ICO), so nothing .NET-serialized needs
+    unwrapping. The design modules import them, so Vite bundles them (not `public/assets/` as first
+    planned).
+  - `npm run gen:check` writes nothing and fails if `src/generated` is out of date.
+  - `gen-data` (the `.inc` tables) waits for the phase that first needs them (2 or 3).
+- `src/forms/window.ts` and `theme.css`: a window frame, caption and client area; `src/main.ts` shows
+  Form1's empty 682 x 576 window with its icon. The caption is `JungleFlasherWeb 0.1.0`
+  (`src/app/title.ts`), pending open question 1.
+- Tests (35): the parser and the `.resx` reader on samples, and the committed designs (references
+  resolve, the eleven forms, Form1's window and tabs, component types). `npm test`, `npm run
+  typecheck`, `npm run lint`, `npm run format:check` and `npm run gen:check` pass; `npm run build`
+  builds.
 
 ## Phase 1: the UI
 

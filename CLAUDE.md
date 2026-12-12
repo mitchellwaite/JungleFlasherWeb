@@ -26,8 +26,10 @@ only through USB adapters with register-level ("PortIO mode") access, the Xecute
 
 ## Stack
 
-- **TypeScript** (strict), **Vite** for the dev server and build, **Vitest** for tests. Node 20+ for the
-  tools. No UI framework: JungleFlasher's code sets control properties imperatively
+- **TypeScript** (strict), **Vite** for the dev server and build, **Vitest** for tests, ESLint and
+  Prettier. Node 22.18+: `tools/` is TypeScript that Node runs directly (type stripping), so a tool
+  imports another with its `.ts` extension and uses only erasable syntax (no enums, namespaces or
+  parameter properties); `tsconfig.node.json` checks that. No UI framework: JungleFlasher's code sets control properties imperatively
   (`mtkWriteFlashButton->Enabled = false`, `logTextBox->AppendText(...)`), and the port keeps that shape
   so it can be read side by side with the source.
 - **Browser APIs:** WebUSB (the adapter), File System Access (the working folder, saving dumps without a
@@ -56,9 +58,10 @@ src/
   firmware/          image parsing, spoofing, checksums, the genuine-firmware hashes
   crypto/            crypto.cpp and md5.cpp
   storage/           settings, key database, working folder and job folders, jf.log
-  generated/         layouts, data tables (written by tools/, never edited by hand)
-public/assets/       images and icons from the .resx (generated)
-tools/               Node scripts that generate src/generated and public/assets from the decompilation
+  generated/         written by tools/, never edited by hand: ui/<Form>.ts (each form's design, typed by
+                     forms/design.ts), res/<Form>/ (the .resx images they import), later data tables
+tools/               gen.ts (npm run gen): designer.ts, resx.ts and emit.ts turn the decompilation's
+                     forms into src/generated
 tests/               Vitest
 docs/PLAN.md         the plan and its status
 ```
@@ -98,7 +101,7 @@ docs/PLAN.md         the plan and its status
 - **Never print DVD key bytes**, in chat, logs of tool runs, commit messages or test output. Test
   fixtures built from real dumps stay outside the repository; tests compare hashes, not bytes.
 - **No firmware images in the app** (the user's rule, 2026-12-12). iXtreme, LT-Plus and stock images,
-  and drive dumps, never go into the repository, the build, `public/`, the tests or anything the app
+  and drive dumps, never go into the repository, the build, `src/generated/`, the tests or anything the app
   downloads: the user supplies them. The app recognises them by the hashes JungleFlasher has (MD5);
   hashes are fine to include. Tests and the simulator build synthetic images from JungleFlasher's own
   tables (signatures, templates) plus filler, never from a real image. JungleFlasher's own data tables
@@ -128,11 +131,17 @@ docs/PLAN.md         the plan and its status
 
 ```
 npm install
-npm run dev        # Vite dev server, http://localhost:5173 (add ?mock=liteon-phat for a simulated drive)
-npm test           # Vitest
-npm run build      # static site in dist/
-npm run gen        # regenerate src/generated and public/assets from ..\JungleFlasherDecomp
-npm run typecheck  # tsc --noEmit
+npm run dev           # Vite dev server, http://localhost:5173 (from phase 2: ?mock=liteon-phat, a simulated drive)
+npm test              # Vitest
+npm run typecheck     # tsc on tsconfig.json (src) and tsconfig.node.json (tools, tests)
+npm run lint          # ESLint
+npm run format        # Prettier (format:check to check only; src/generated and *.md are left alone)
+npm run build         # typecheck, then the static site in dist/
+npm run gen           # regenerate src/generated from ..\JungleFlasherDecomp (or JF_DECOMP); vs2010 branch
+npm run gen:check     # fail if src/generated is out of date
 ```
+
+Before calling a change done: `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`.
+`.claude/launch.json` has the dev server for the browser pane (`dev`, port 5173).
 
 Git here is 2.14 (Git Bash): no `git switch` or `git restore`; use `git checkout`.

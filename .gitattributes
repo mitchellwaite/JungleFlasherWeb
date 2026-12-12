@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The images generated from the decompilation's .resx
+*.png binary
+*.bmp binary
+*.ico binary

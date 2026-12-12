@@ -13,8 +13,9 @@ to drives only through a USB adapter that gives register-level ("PortIO mode") a
 
 ## Status
 
-Planning. [docs/PLAN.md](docs/PLAN.md) is the implementation plan: the UI comes first, then the functions
-for flashing Lite-On drives, then BenQ, Samsung and Hitachi, then the rest of JungleFlasher.
+Phase 0 of [docs/PLAN.md](docs/PLAN.md) is done: the project builds and shows JungleFlasher's empty main
+window, and its layouts and images are generated from the decompilation. Next comes the UI, then the
+functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, then the rest of JungleFlasher.
 
 ## Drives
 
@@ -68,21 +69,22 @@ with no UI framework: a small WinForms-like control layer draws JungleFlasher's 
 generated from its designer code. [CLAUDE.md](CLAUDE.md) explains the choices and the layout of the
 source.
 
-Prerequisites: Node.js 20 or later. These commands work once phase 0 of the plan (the scaffold) is done:
+Prerequisites: Node.js 22.18 or later.
 
 ```
 npm install
 npm run dev        # http://localhost:5173
-npm test           # unit tests, including flows against a simulated X360USB PRO and drive
+npm test           # unit tests
 npm run build      # static site in dist/
 ```
 
-`npm run dev` with `?mock=liteon-phat` (or another simulated drive) in the URL runs the app against a
-simulated X360USB PRO, without hardware.
+From phase 2 of the plan on, `npm run dev` with `?mock=liteon-phat` (or another simulated drive) in the
+URL will run the app against a simulated X360USB PRO, without hardware.
 
-The UI layouts, images and data tables under `src/generated/` and `public/assets/` are generated from the
-decompilation by `npm run gen` (it needs a checkout of JungleFlasherDecomp next to this repository). They
-are committed, so building doesn't need it.
+The UI layouts and images under `src/generated/` are generated from the decompilation by `npm run gen`
+(it needs a checkout of JungleFlasherDecomp next to this repository, on its `vs2010` branch, or its
+folder in `JF_DECOMP`). They are committed, so building doesn't need it; `npm run gen:check` says whether
+they are up to date.
 
 ## Data files
 

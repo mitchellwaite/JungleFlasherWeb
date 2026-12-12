@@ -1,0 +1,6 @@
+dist/
+coverage/
+src/generated/
+package-lock.json
+# The docs are wrapped by hand.
+*.md
