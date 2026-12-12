@@ -1,5 +1,5 @@
-// The FirmwareTool 32 tab: opening, parsing, showing, spoofing and saving firmware images (phase 4c). Methods are
-// added to Form1 (form1.ts) by module augmentation, as in ports.ts.
+// The FirmwareTool 32 tab: opening, parsing, showing, spoofing and saving firmware images (phase 4c; the BenQ images
+// and the Dump Drive button, phase 5). Methods are added to Form1 (form1.ts) by module augmentation, as in ports.ts.
 //
 // What a browser changes:
 // - LoadFirmwareFile takes the File the picker or a drop gave (the original takes its path), and the file's name
@@ -26,7 +26,7 @@ import { findLtPlusFile, ltPlusImageFor } from '../firmware/ltplus';
 import { DecodeLtuKey, EncodeLtuKey } from '../firmware/ltu';
 import { memcmp, memcpy, memset } from '../firmware/mem';
 import { GetFileName } from '../firmware/path';
-import { cString, FIRMWARE_IMAGE_SIZE, setCString } from '../firmware/slot';
+import { cString, FIRMWARE_IMAGE_SIZE, setCString, type FirmwareSlot } from '../firmware/slot';
 import {
   fwSig0225,
   fwSig0251_bd,
@@ -158,6 +158,13 @@ import {
   stockLiteon5,
   stockLiteon6,
   stockLiteon7,
+  vad0442Lt19,
+  vad0442Lt191,
+  vad0442Lt20,
+  vadIxLt,
+  vadLt,
+  vadLtPlus,
+  vadLtPlus11,
 } from '../firmware/signatures';
 import { Form1 } from './form1';
 import { saveFileDialog, writeFileHandle } from './files';
@@ -186,6 +193,7 @@ declare module './form1' {
     spoofSourceToTargetButton_Click(): Promise<void>;
     manualSpoofingButton_Click(): Promise<void>;
     SaveTarget_Click(): Promise<void>;
+    DumpDrive_Click(): Promise<void>;
     SaveTargetFirmware(): Promise<void>;
     SaveDummyFromLiteonTarget(): Promise<void>;
   }
@@ -230,6 +238,69 @@ function keyHex(key: Uint8Array): string {
   let text = '';
   for (let j = 0; j < 16; j++) text += (key[j] ?? 0).toString(16).toUpperCase().padStart(2, '0');
   return text;
+}
+
+function ch(c: string): number {
+  return c.charCodeAt(0);
+}
+
+/** memset(blank, 0xFF, 16): an erased row of flash. */
+const BLANK_ROW = new Uint8Array(16).fill(0xff);
+
+/**
+ * ParseFirmwareImage's version test for the BenQ 62430C and 64930C (subtypes 1 and 2), the same in both branches: an
+ * iXtreme version text at 0x5FE0, else the LT markers, else "Stock".
+ */
+function benqVersionLt(sl: FirmwareSlot, img: Uint8Array): void {
+  if (img[0x5fe0] !== 0) memcpy(sl.firmwareVersion, img.subarray(0x5fe0), 32);
+  else if (memcmp(vadLt, img.subarray(0xfab0), 16) === 0) {
+    if (memcmp(vadIxLt, img.subarray(0x16580), 16) === 0) {
+      memcpy(sl.firmwareVersion, 'iXtreme LT', 10);
+      if (img[0x1d006] === ch('C')) memcpy(sl.firmwareVersion, 'iXtreme LT 1.2', 14);
+      else if (img[0xf678] === ch('T')) memcpy(sl.firmwareVersion, 'iXtreme LT 1.1', 14);
+    }
+    if (memcmp(vadLtPlus, img.subarray(0x16580), 16) === 0) memcpy(sl.firmwareVersion, 'LT-Plus', 7);
+    if (memcmp(vadLtPlus11, img.subarray(0x16580), 16) === 0) memcpy(sl.firmwareVersion, 'LT-Plus 1.1', 11);
+  } else memcpy(sl.firmwareVersion, 'Stock', 5);
+}
+
+/**
+ * What ParseFirmwareImage's three BenQ branches end with, the same in each: the key, the last 16 bytes before the
+ * first blank row (from the third) of the first block from 0xA000 to 0xEFFF, but 0xD000, whose last row is blank (the
+ * box "Drive Key not found" and false when none is); IDENTIFY byte-swapped; the 80-byte serial at 0xFF00.
+ */
+async function benqKeyAndSerial(sl: FirmwareSlot, img: Uint8Array): Promise<boolean> {
+  let block: number;
+  let n: number;
+  for (block = 0xa000; block < 0xf000; block += 0x1000) {
+    if (block === 0xd000) continue;
+    if (memcmp(img.subarray(block + 0xff0), BLANK_ROW, 16) !== 0) continue;
+    for (n = 32; n < 0x1000; n += 16) {
+      if (memcmp(img.subarray(block + n + 16), BLANK_ROW, 16) === 0) {
+        sl.keyOffset = block + n;
+        memcpy(sl.key, img.subarray(block + n), 16);
+        break;
+      }
+    }
+    if (n < 0x1000) break;
+  }
+  if (block === 0xf000) {
+    await MessageBox.Show(
+      'Drive Key not found',
+      'Parse Firmware',
+      MessageBoxButtons.OK,
+      MessageBoxIcon.Exclamation,
+    );
+    return false;
+  }
+  const ident = sl.identify.slice(0, 180);
+  for (let k = 20; k < 93; k += 2) {
+    sl.identify[k] = ident[k + 1]!;
+    sl.identify[k + 1] = ident[k]!;
+  }
+  memcpy(sl.serial, img.subarray(0xff00), 80);
+  sl.serialOffset = 0xff00;
+  return true;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -311,31 +382,31 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
     } else if (memcmp(img.subarray(0x2e00), inq9504_w, 36) === 0) {
       sl.type = 5;
       sl.subtype = 1;
-      // Phase 4f (Slim): VerifySourceKeySector9504(); when it returns 0, the box "Key sector area is incomplete or
+      // Phase 11 (Slim): VerifySourceKeySector9504(); when it returns 0, the box "Key sector area is incomplete or
       // invalid !" (Parse Firmware) and return 0.
       memcpy(sl.osig, 'PLDS    DG-16D4S        9504', 28);
     } else if (memcmp(img.subarray(0x2e00), inq0225_m, 36) === 0) {
       sl.type = 5;
       sl.subtype = 2;
-      // Phase 4f (Slim): VerifySourceKeySector0225(); when it returns 0, the box "Key sector area is incomplete or
+      // Phase 11 (Slim): VerifySourceKeySector0225(); when it returns 0, the box "Key sector area is incomplete or
       // invalid !" (Parse Firmware) and return 0.
       memcpy(sl.osig, 'PLDS    DG-16D4S        0225', 28);
     } else if (memcmp(img.subarray(0x2e00), inq0401_f, 36) === 0) {
       sl.type = 5;
       sl.subtype = 3;
-      // Phase 4f (Slim): VerifySourceKeySector0401(); when it returns 0, the box "Key sector area is incomplete or
+      // Phase 11 (Slim): VerifySourceKeySector0401(); when it returns 0, the box "Key sector area is incomplete or
       // invalid !" (Parse Firmware) and return 0.
       memcpy(sl.osig, 'PLDS    DG-16D4S        0401', 28);
     } else if (memcmp(img.subarray(0x2e00), inq0272_x, 36) === 0) {
       sl.type = 5;
       sl.subtype = 4;
-      // Phase 4f (Slim): VerifySourceKeySector9504(); when it returns 0, the box "Key sector area is incomplete or
+      // Phase 11 (Slim): VerifySourceKeySector9504(); when it returns 0, the box "Key sector area is incomplete or
       // invalid !" (Parse Firmware) and return 0.
       memcpy(sl.osig, 'PLDS    DG-16D4S        0272', 28);
     } else if (memcmp(img.subarray(0x2e00), inq1071, 36) === 0) {
       sl.type = 5;
       sl.subtype = 5;
-      // Phase 4f (Slim): VerifySourceKeySector1071(); when it returns 0, the box "Key sector area is incomplete or
+      // Phase 11 (Slim): VerifySourceKeySector1071(); when it returns 0, the box "Key sector area is incomplete or
       // invalid !" (Parse Firmware) and return 0.
       memcpy(sl.osig, 'PLDS    DG-16D4S        1071', 28);
     } else if (memcmp(img.subarray(0x2e00), inqMs25_dp, 36) === 0) {
@@ -431,12 +502,31 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
       return 0;
     }
   } else if (i === 0x253a || i === 0x2d57 || i === 0x26a0) {
-    // Phase 5 (BenQ): type 3, subtype 1 (62430C): osig, firmware version, the key scan of blocks 0xA000 to
-    // 0xEFFF (the "Drive Key not found" box and return 0), IDENTIFY's byte swap and the serial at 0xFF00.
+    sl.type = 3;
+    sl.subtype = 1;
+    memcpy(sl.osig, 'SATA    DVD-ROM         6243', 28);
+    benqVersionLt(sl, img);
+    if (!(await benqKeyAndSerial(sl, img))) return 0;
   } else if (i === 0x26a5 || i === 0x2d5c) {
-    // Phase 5 (BenQ): type 3, subtype 2 (64930C): the same as above.
+    sl.type = 3;
+    sl.subtype = 2;
+    memcpy(sl.osig, 'PBDS    VAD6038-64930C      ', 28);
+    benqVersionLt(sl, img);
+    if (!(await benqKeyAndSerial(sl, img))) return 0;
   } else if (i === 0x26dc) {
-    // Phase 5 (BenQ): type 3, subtype 3 (04421C): the same, with the LT-Plus 1.9 to 3.0 version tests.
+    sl.type = 3;
+    sl.subtype = 3;
+    memcpy(sl.osig, 'PBDS    VAD6038         0442', 28);
+    if (img[0x5fe0] !== 0) memcpy(sl.firmwareVersion, img.subarray(0x5fe0), 32);
+    else if (img[0xd200] === ch('~')) memcpy(sl.firmwareVersion, 'LT-Plus 3.0', 11);
+    else if (memcmp(vad0442Lt20, img.subarray(0x15000), 16) === 0)
+      memcpy(sl.firmwareVersion, 'LT-Plus 2.0', 11);
+    else if (memcmp(vad0442Lt191, img.subarray(0xd160), 16) === 0)
+      memcpy(sl.firmwareVersion, 'LT-Plus 1.91', 12);
+    else if (memcmp(vad0442Lt19, img.subarray(0xd000), 16) === 0)
+      memcpy(sl.firmwareVersion, 'LT-Plus 1.9', 11);
+    else memcpy(sl.firmwareVersion, 'Stock', 5);
+    if (!(await benqKeyAndSerial(sl, img))) return 0;
   } else if (i === 0x3000) {
     for (i = 0x11000; i < 0x15000; i++) {
       if (
@@ -719,9 +809,9 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
     sl.key[13] = img[sl.keyOffset + 0x59a]!;
     sl.key[14] = img[sl.keyOffset + 0x3fe]!;
     sl.key[15] = img[sl.keyOffset + 0xf49]!;
-    // Phase 4f (Slim): if (sl.type === 5 && sl.subtype === 2) DecryptKeySector0225(slot).
-    // Phase 4f (Slim): if (sl.type === 5 && sl.subtype === 3) DecryptKeySector0401(slot).
-    // Phase 4f (Slim): if (sl.type === 5 && sl.subtype === 5) DecryptKeySector1071(slot).
+    // Phase 11 (Slim): if (sl.type === 5 && sl.subtype === 2) DecryptKeySector0225(slot).
+    // Phase 11 (Slim): if (sl.type === 5 && sl.subtype === 3) DecryptKeySector0401(slot).
+    // Phase 11 (Slim): if (sl.type === 5 && sl.subtype === 5) DecryptKeySector1071(slot).
     if (sl.type === 6 && sl.subtype === 1) DecodeLtuKey(img.subarray(0x1eff0), sl.key);
     if (sl.type === 6 && sl.subtype === 2) DecodeLtuKey(img.subarray(0x1eff0), sl.key);
     if (sl.type === 6 && sl.subtype === 3) DecodeLtuKey(img.subarray(0x1eff0), sl.key);
@@ -1333,7 +1423,7 @@ const KEY_SCATTER = [
 ];
 
 Form1.prototype.SpoofTargetFromSource = async function (this: Form1): Promise<number> {
-  // SpoofTargetFromSource: slot 0 is the Source and slot 1 the Target. Its LTU/LTU2 conversion (phase 4g) is
+  // SpoofTargetFromSource: slot 0 is the Source and slot 1 the Target. Its LTU/LTU2 conversion (phase 11) is
   // data only and is here.
   const source = this.slotPointers[0]!;
   const target = this.slotPointers[1]!;
@@ -1829,6 +1919,32 @@ Form1.prototype.manualSpoofingButton_Click = async function (this: Form1): Promi
 Form1.prototype.SaveTarget_Click = async function (this: Form1): Promise<void> {
   // SaveTarget_Click
   await this.SaveTargetFirmware();
+};
+
+Form1.prototype.DumpDrive_Click = async function (this: Form1): Promise<void> {
+  // DumpDrive_Click: the Source's key, INQUIRY and IDENTIFY as Key.bin, Inquiry.bin and Identify.bin, one save
+  // dialog each. The original logs the dialog's FileName (a full path) before it writes; here the picked file's
+  // name, once it is written ("Can't open file" otherwise, as when the original's fopen fails).
+  const source = this.slotPointers[0]!;
+  const save = async (fileName: string, bytes: Uint8Array, line: string): Promise<boolean> => {
+    const handle = await saveFileDialog({
+      filter: FIRMWARE_FILTER,
+      fileName,
+      startIn: this.hasBackupFolder ? this.workingFolder : null,
+      log: this.logTextBox,
+    });
+    if (!handle) return true;
+    if (!(await writeFileHandle(handle, bytes))) {
+      await MessageBox.Show(handle.name, "Can't open file", MessageBoxButtons.OK);
+      return false;
+    }
+    this.logTextBox.AppendText(line + handle.name + '\r\n\r\n');
+    return true;
+  };
+  if (!(await save('Key.bin', source.key.slice(0, 16), 'Key data saved to '))) return;
+  const inquiryLength = source.type === 7 || source.type === 6 || source.type === 5 ? 116 : 96;
+  if (!(await save('Inquiry.bin', source.inquiry.slice(0, inquiryLength), 'Inquiry data saved to '))) return;
+  await save('Identify.bin', source.identify.slice(0, 0xb4), 'Identify data saved to ');
 };
 
 const FIRMWARE_FILTER = 'Firmware Images (*.bin)|*.bin|All Files (*.*)|*.*';

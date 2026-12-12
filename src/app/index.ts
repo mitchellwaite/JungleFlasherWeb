@@ -9,6 +9,7 @@ import './firmware';
 import './keys';
 import './phat';
 import './mtk';
+import './benq';
 import './dvdkey';
 import './lo83info';
 import './dvdkey32';

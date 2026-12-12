@@ -837,7 +837,7 @@ export class Form1 extends FormOf(design) {
     }
     // Ctrl+F9: LastPciBus, the PCI scan: dropped. Ctrl+F10: phase 8 (AddSourceKeyToDatabase).
     // Ctrl+F12: phase 8 (ShowKeyDatabaseInNotepad). Ctrl+Shift+F1, Ctrl+Shift+F10: phase 6 (Samsung).
-    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 4f (SendBlankSlimPassword, LockSlimSpiStatus).
+    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 11 (SendBlankSlimPassword, LockSlimSpiStatus).
     if (e.Shift && e.Control && e.KeyCode === Keys.F12) this.usePortIoRadioButton.Enabled = true;
   }
 

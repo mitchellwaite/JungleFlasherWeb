@@ -71,7 +71,7 @@ describe('VerifyPhatDriveKey', () => {
     expect(form.logTextBox.Text).toBe('\r\nStage 1 failed\r\n');
   });
 
-  it("VerifyDriveKey is the phat's unless the drive is a DG-16D5S (phase 4g)", async () => {
+  it("VerifyDriveKey is the phat's unless the drive is a DG-16D5S (phase 11)", async () => {
     const { form } = await startForm('mock=liteon-phat');
     const phat = vi.spyOn(form, 'VerifyPhatDriveKey');
     expect(await form.VerifyDriveKey(SIM_PHAT_KEY)).toBe(1);

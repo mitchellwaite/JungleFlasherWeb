@@ -1,4 +1,4 @@
-// The LO83info and Import Key File buttons of the DVDKey 32 tab (phase 4f): the Lite-On 83 version 1's drive key
+// The LO83info and Import Key File buttons of the DVDKey 32 tab (phase 9): the Lite-On 83 version 1's drive key
 // from the 112 bytes its firmware gives to an ATAPI FD 0E 'BENQ' read after the 0x300-packet A8 sequence, or from a
 // 304-byte LO83info .key file, and the Dummy.bin built from the file. Methods are added to Form1 (form1.ts) by
 // module augmentation, as in ports.ts.

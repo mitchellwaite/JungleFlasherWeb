@@ -276,7 +276,7 @@ describe('ParseFirmwareImage: the Lite-On phat', () => {
     expect(cString(slot.firmwareVersion)).toBe('LTU2 v1.0');
   });
 
-  it('the slim DG-16D4S 0225 (type 5) has its key sector at 0x2A000, whose check is phase 4f', async () => {
+  it('the slim DG-16D4S 0225 (type 5) has its key sector at 0x2A000, whose check is phase 11', async () => {
     const image = signatureImage({ signature: fwSig0225, signatureOffset: 0x14000, keyOffset: 0x1f000 });
     const slot = (await loaded(image, 0)).slotPointers[0]!;
     expect([slot.type, slot.subtype, slot.keyOffset]).toEqual([5, 2, 0x2a000]);

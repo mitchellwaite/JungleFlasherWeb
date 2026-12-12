@@ -54,9 +54,10 @@ src/
                      the kit list, power and tray hooks, the LCD menu), phat.ts (the Lite-On phat's
                      vendor primitives and X360USB packets), mtk.ts (MTK Flash 32), dvdkey.ts (DVDKey 32's
                      phat key and the files it saves), dvdkey32.ts (the DVDKey32 button), lo83info.ts
-                     (LO83info, Import Key File), dummy.ts (the Dummy buttons),
+                     (LO83info, Import Key File), dummy.ts (the Dummy buttons), benq.ts (the BenQ VAD6038: the unlock, its
+                     flash in vendor mode 0x73, the dump's save, AutoFlashBenq),
                      firmware.ts (FirmwareTool 32), keys.ts (Verify Key, the key database); index.ts loads
-                     them all. Later vendors get modules of their own beside phat.ts
+                     them all. Later vendors get modules of their own beside phat.ts and benq.ts
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
                      over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver
@@ -64,7 +65,8 @@ src/
   ata/               ata.ts: ata.cpp (register access, ATA and ATAPI PIO commands, its USB layer)
   firmware/          slot.ts (FirmwareSlot, the 0x958-byte record), the signatures, the genuine-firmware
                      hashes, the LT-Plus lookup, LTU keys, memcmp/memcpy and paths for ported code
-  crypto/            aes.ts (crypto.cpp and the CBC wrappers), md5.ts (md5.cpp)
+  crypto/            aes.ts (crypto.cpp and the CBC wrappers), md5.ts (md5.cpp), hitachi.ts (Form1.cpp's
+                     Hitachi firmware cipher, which also encrypts the BenQ unlock's blocks)
   storage/           registry.ts (settings and, until phase 8, the key database), folders.ts (the
                      working folder and job folders)
   generated/         written by tools/, never edited by hand: ui/<Form>.ts (each form's design, typed by

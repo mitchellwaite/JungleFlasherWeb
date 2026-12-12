@@ -17,13 +17,14 @@ reference was its `vs2010` branch, the same program in C++/CLI, which the decomp
 | 1 | The UI: every form, static, plus the behaviour that needs no drive | done but the fidelity check (2026-12-12) |
 | 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | done; its hardware check passes in `npm run test:hw` (2026-12-12) |
 | 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | done on the simulator and with the CK3i (2026-12-12), the tray seen by the user (open, close and half tray, phase 9); the CK3 Pro on hardware is left |
-| 4 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | 4a-4e (the phat) done: on the simulator, and a full flash round trip on the user's DG-16D2S with the CK3i (2026-12-12); 4f, 4g (the slims) not started |
-| 5 | BenQ VAD6038: unlock, dump, spoof, write | not started |
+| 4 | Lite-On phat DG-16D2S: dump, spoof, write, keys, Lite-On Erase | done: on the simulator, and a full flash round trip on the user's DG-16D2S with the CK3i (2026-12-12); the comparison with desktop JungleFlasher is left. The slims are phase 11 now |
+| 5 | BenQ VAD6038: unlock, dump, spoof, write | done (2026-12-12): on the simulator, and end to end on the user's VAD6038 0442 (unlock, dump, auto-load and spoof LT-Plus 3.0, erase, write, verify, power cycle, read back). Started the same day, the user's choice: a BenQ is what they have to hand |
 | 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | not started |
 | 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | not started |
 | 8 | FirmwareTool 32 complete, the dialogs, the key database | not started |
-| 9 | DVDKey 32, the rest | done but SlimKey (4f), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
+| 9 | DVDKey 32, the rest | done but SlimKey (phase 11), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
 | 10 | Optional: Web Serial (a DVDKey32 probe on a COM port that isn't a kit's, Xtractors), offline app | not decided |
+| 11 | Lite-On slims: DG-16D4S, DG-16D5S, LTU, LTU2, SlimKey | parked (the user's decision, 2026-12-12: taken out of phase 4, after which it was next; BenQ goes first) |
 
 ## Decisions
 
@@ -611,11 +612,13 @@ tests passed, twice in a row; a register round trip takes 0.2 ms; the soak's 20 
   user's look at the tray.
 - **The CK3 Pro** on the simulator, and on hardware once one is available.
 
-## Phase 4: Lite-On flashing
+## Phase 4: Lite-On phat flashing
 
 The goal: detect a Lite-On on the X360USB PRO, read and save its firmware, spoof an iXtreme LT-Plus image
 with it, and write that back, with JungleFlasher's prompts, log lines and files. Phat (DG-16D2S) first,
-the smallest set; then Slim DG-16D4S, then DG-16D5S (Slim2).
+the smallest set; then Slim DG-16D4S, then DG-16D5S (Slim2). **The slims are now phase 11** (the user's
+decision, 2026-12-12): parked, with BenQ (phase 5) first. Their plan, 4f and 4g as they were, moved there;
+what this section says of the Lite-On code as a whole still holds for them.
 
 **How JungleFlasher's Lite-On code is organised** (what the port keeps):
 
@@ -702,34 +705,9 @@ AES), `SaveKeyBin` (`Key.bin`), `ReadAndSaveInquiry` (`Inquiry.bin`), `ReadLiteo
 `liteOnEraseButton_Click`, `SendLiteOnErase` (its five confirms and the power-cycle window),
 `AutoFlashAfterLiteOnErase`; `DisableDvdKeyButtons`/`EnableDvdKeyButtons`, the drive key group box.
 
-### 4f. Slim DG-16D4S
-
-The Slim primitives (`Write/ReadSlimVendorByte`, `ExecSlimSpiCommand`, `WaitSlimSpiStatus`, the
-`Usb*Slim*` packets), `SendSlimVendorIntro`, `SendIntroDeviceIdSlim`, `SendSlimVendorOutro`,
-`ReadSlimSpiFlashId`, `ReadSlimSpiStatus`, `ClearSlimSpiStatus`, `Lock/UnlockSlimSpiStatus`,
-`ToggleSpiLockSlim`, `PromptUnlockSlimSpi`, `UpdateSlimSpiLockButton`; the unlock
-(`slimUnlockButton_Click`, `UnlockSlimDrive`, `ComputeSlimUnlockPassword`, `SendSlimUnlockPassword`,
-`ReadSlimInquiry`, `ReadSlimInquirySerial`); the secure channel (`SendSecurePage24Command`,
-`ReadDriveBlockSecure`, `ReadSecureModePage`); the online dump (`ReadFlashSlimOnline`,
-`DumpSlimFlashBanks`, `ReadSlimDriveKey`, `EraseSlimSpiSector3E000`, `WriteSlimSpiSector3E000`, its
-sector patches); `EraseFlashSlim`, `EraseSlimSpiFlashChip`, `WriteSlimFirmware`,
-`WriteSlimSpiFlashChip`; the key (`slimKeyButton_Click`, `RunSlimKeyExtraction`, `ExtractSlimKey`,
-`DecryptKeySector0225/0401/1071`, `VerifyExtractedKeySector*`, `VerifySourceKeySector*`,
-`ReadAndSaveSlimInquiry`, `SaveSlimSerialBlock`, `MatchSlimDriveHashes`, `BuildSlimDummyBin`);
-`DetectSlimDG16D4S`.
-
-### 4g. DG-16D5S (Slim2)
-
-The Slim2 primitives and packets, `SendSlim2VendorIntro`, `SendIntroDeviceIdSlim2`,
-`SendSlim2VendorOutro`, `ReadSlim2SpiFlashId`, `ReadSlim2SpiStatus`, `UpdateSlim2SpiLockButton`,
-`UnlockSlim2Drive`, `ComputeSlimUnlockPasswordD5S`, `SendSlimUnlockPasswordD5S`, `EraseFlashSlim2`,
-`EraseSlim2SpiFlashChip`, `WriteSlim2Firmware`, `WriteSlim2SpiFlashChip`, `ReadSlim2SpiFlashChip`,
-`VerifySlimDriveKey`, `DeriveSlimSessionKey`, `ComputeSlimAuthMac`, `ShiftBlockLeftOneBit`, the LTU/LTU2
-conversion in `SpoofTargetFromSource`; `DetectSlimDG16D5S`.
-
 ### Done when
 
-- With the simulator: each of 4a-4g end to end, including an erase that outlasts the old poll count, a
+- With the simulator: each of 4a-4e end to end, including an erase that outlasts the old poll count, a
   failed page, a timeout and Escape, with the original's log lines.
 - With desktop JungleFlasher: the same dump through both gives the same parsed fields and the same
   spoofed `Lite_CFW.bin`, byte for byte; the same drive data gives the same `Dummy.bin`, `Key.bin`,
@@ -742,8 +720,8 @@ The original's bugs on this path are listed with the others in "Bugs in the orig
 ### Where it stands (2026-12-12)
 
 **4a to 4e, the phat, are done**, on the simulator and on the user's DG-16D2S with the CK3i
-(`tests/hardware/liteon-flash.hw.test.ts`). 4f and 4g, the slims, are next. Comparing against desktop
-JungleFlasher (the second "Done when" item) waits for the XP VM or a spare PC.
+(`tests/hardware/liteon-flash.hw.test.ts`). The slims, which were 4f and 4g, are phase 11 now. Comparing
+against desktop JungleFlasher (the second "Done when" item) waits for the XP VM or a spare PC.
 
 - **The modules.** `app/phat.ts` (the vendor primitives and their X360USB packets), `app/mtk.ts` (MTK Flash
   32: intro, outro, flash ID, read, erase, write, the SPI lock, the Lite-On Erase, the auto-flashes),
@@ -847,6 +825,58 @@ The 0x73 branches of `EraseFlashByStatus` and `WriteFlashByStatus` (target must 
 applies), `WriteSpi73FlashChip` (1024 `'T'` pages with `ready` = 0x73; the adapter does the write enable
 and the busy wait), `ReportWriteFailure`, read-back and compare; `AutoFlashBenq` (dump, auto-load,
 spoof, confirm, erase, write, verify); Ctrl+click Write (`ForceWriteFirmwareFromFile`).
+
+### Where it stands (2026-12-12)
+
+**5a to 5d are done on the simulator, and the read-only half on the user's drive**: a VAD6038 0442 on the X360USB
+PRO, its power on the CK3i (`tests/hardware/benq.hw.test.ts`, `JF_HW_BENQ=1`: Kit Functions on, detection, the
+unlock, the flash ID, Read twice and compared, the outro, a CK3i power cycle; it erases and writes nothing). Erase
+and write on hardware are left, for a run the user asks for.
+
+- **The modules.** `app/benq.ts` (the Benq button and `UnlockBenqDrive`, `AutoFlashBenq`, `SaveBenqDump` and the
+  `*Spi73*` flash methods); `crypto/hitachi.ts` (`PermuteWordBits`, `EncryptHitachiFirmware` and, for the
+  simulator and phase 7, `DecryptHitachiFirmware`); the 0x73 branches of `app/mtk.ts` (the intros' flash ID,
+  `QueryFlashDeviceId`, Read, Erase, Write, Ctrl+Write, the auto-flash after an intro with a working folder); the
+  BenQ branches of `ParseFirmwareImage` and `DumpDrive_Click` in `app/firmware.ts` (the Dump Drive button works for
+  any make's Source); the CK3 Pro LCD menu's Benq-UnLock entry (`app/kits.ts`). `SpoofTargetFromSource`,
+  `ApplyTargetInfoToImage`, the info panels, `AutoLoadLtPlusTarget`'s table and `SaveTargetFirmware` already had
+  type 3 from phase 4c.
+- **Kept from the original:** bug 1 (Read and Erase ignore the read's and the erase's results), bug 3 (the chip
+  erase is always C7: `EraseSpi73FlashChip` compares the flash's manufacturer label by reference), bug 6 (the flash
+  type label is set only when the first of the four intros works), bug 11 (`AutoFlashBenq` checks neither the
+  Target's type nor that it was spoofed). Not ported: `SendSpi73WriteEnable` (no callers).
+- **The simulator.** The profiles `benq` (a VAD6038 0442 with a synthetic stock image, `usb/sim/benqimage.ts`) and
+  `benq-blank`. `SimPhat` with `model: 'benq'` is the drive's vendor mode: the 49 encrypted blocks in order unlock
+  it (it decrypts them with `DecryptHitachiFirmware` and compares them with `benqMagicKeys_tr`), after which the
+  intro gives 0x73 until a power cycle; its SPI engine takes the four registers in the BenQ order the
+  `*Spi73*` methods use. All of it is sim's choice, from what the host code sends: nothing is measured yet.
+- **Measured on the user's drive (2026-12-12, third run; the log folder's `timings.json`):** identified in under
+  1 s with the CK3i's power on; the 49 blocks in 7.4 s (about 150 ms each), all taken; the first intro right after
+  them refused (status 0xD0, busy), the second, 250 ms later, 0x73, so the flash type label stays blank (bug 6, as
+  the original would show it; the simulator now does the same); the flash an MXIC MX25L2005 (C2 11; the simulator's
+  is an SST 25LF020, for `UnprotectSpi73SstFlash`); Read 8.5 s, and a second read gave the same 256 KB; the dump
+  parsed as type 3, subtype 3 (0442), LT-Plus 3.0, its key at 0xA020; the outro worked (identified again in under
+  1 s), and so did the CK3i power cycle. The dump is in that run's log folder, outside the repository, as a backup.
+- **Not explained:** in the second run (the first with the CK3i), a repeat `IdentifySelectedDrive` 1 s after the
+  drive came up logged no make at all, though the labels were right and nothing threw. The third run traced every
+  detection call (`benq-trace.log`) and every one named the BenQ. The test now records that repeat rather than
+  requiring it.
+- **The first run** stopped at the 20th block when the drive was switched off by hand: that box is the original's
+  ("Benq-Un-Lock command returned an Error").
+- **End to end on the user's drive (2026-12-12, at the user's request; `tests/hardware/benq-flash.hw.test.ts`,
+  `JF_HW_BENQ_WRITE=1`):** the Benq button with a working folder whose `firmware` folder held the user's
+  `LTPlus-0442-v3.0.bin` (JungleFlasher's MD5 for it matched): the unlock, then `AutoFlashBenq`: the dump saved
+  and loaded as Source, LT-Plus 3.0 auto-loaded and spoofed ("DVD Key copied to target", "Target is LT - ID
+  strings not copied to Target", "Serial data already matches"), the "Auto Flash" question, the erase (C7, 1.4 s:
+  the MX25L2005 takes C7 as chip erase, so bug 3 does no harm here), the write (8.6 s) and the verify, 37 s in
+  all; then the outro, a CK3i power cycle (the drive came back the same BenQ), the unlock and a read again (the
+  flash held what was written), the outro and a last power cycle. The test answers "Auto Flash" Yes only when the
+  dump matches the backup byte for byte (`tests/firmware/BENQ-OFW-backup.bin`, the read-only run's dump) and the
+  Target is a spoofed LT-Plus 3.0 0442 with the Source's key; on the simulator a backup one byte off made it
+  answer No, and nothing was erased.
+- **What it shows:** the image the app wrote, LT-Plus 3.0 spoofed from the drive's dump, is byte for byte what
+  the drive already held (the same MD5 as the backup): this drive had been flashed with LT-Plus 3.0 before, and
+  the port's BenQ parse, spoof and write give exactly that image again.
 
 ## Phase 6: Samsung TS-H943 (MS25, MS28)
 
@@ -1024,7 +1054,7 @@ on hardware that it unlocks.
 ## Phase 9: DVDKey 32, the rest
 
 **Done but SlimKey, brought forward after phase 4** (the user's request, 2026-12-12; SlimKey comes with the
-slims, 4f). Where it stands is at the end of this section. The plan as it was:
+slims, phase 11). Where it stands is at the end of this section. The plan as it was:
 
 The DVDKey 32 tab is almost all Lite-On (phase 4e did the phat key). What is left:
 
@@ -1104,6 +1134,41 @@ Xtractor switch with its tray and power functions. The switch waits on ring and 
 porting. Each needs a COM driver that installs on today's Windows, to check per device; where there is
 none, the same route as phase 3's (WinUSB and the chip's own requests over WebUSB). The CK3i and CK3 Pro
 are phase 3's. Also an installable offline app (PWA). Decide after phase 9.
+
+## Phase 11: Lite-On slims (DG-16D4S, DG-16D5S, LTU, LTU2)
+
+**Parked** (the user's decision, 2026-12-12). The slims were phase 4's 4f and 4g, next after the phat; the user
+took them out into a phase of their own and put BenQ (phase 5) first. What phase 4 says of JungleFlasher's
+Lite-On code (the radio buttons, the slots, the prompts, the kit hooks) holds for them, and so does its "Done
+when". With them come SlimKey (the one part of DVDKey 32 not ported, phase 9), the Slim parts of
+FirmwareTool 32 left as comments in `app/firmware.ts` (the key sector checks and decryptions), the
+shortcuts Ctrl+Shift+F9 and Ctrl+Shift+F11, and the decisions on bugs 8 and 9 (open question 4). In the
+code, the places they fill are marked `Phase 11 (Slim)` and `Phase 11 (Slim2)`.
+
+### 11a. Slim DG-16D4S (was 4f)
+
+The Slim primitives (`Write/ReadSlimVendorByte`, `ExecSlimSpiCommand`, `WaitSlimSpiStatus`, the
+`Usb*Slim*` packets), `SendSlimVendorIntro`, `SendIntroDeviceIdSlim`, `SendSlimVendorOutro`,
+`ReadSlimSpiFlashId`, `ReadSlimSpiStatus`, `ClearSlimSpiStatus`, `Lock/UnlockSlimSpiStatus`,
+`ToggleSpiLockSlim`, `PromptUnlockSlimSpi`, `UpdateSlimSpiLockButton`; the unlock
+(`slimUnlockButton_Click`, `UnlockSlimDrive`, `ComputeSlimUnlockPassword`, `SendSlimUnlockPassword`,
+`ReadSlimInquiry`, `ReadSlimInquirySerial`); the secure channel (`SendSecurePage24Command`,
+`ReadDriveBlockSecure`, `ReadSecureModePage`); the online dump (`ReadFlashSlimOnline`,
+`DumpSlimFlashBanks`, `ReadSlimDriveKey`, `EraseSlimSpiSector3E000`, `WriteSlimSpiSector3E000`, its
+sector patches); `EraseFlashSlim`, `EraseSlimSpiFlashChip`, `WriteSlimFirmware`,
+`WriteSlimSpiFlashChip`; the key (`slimKeyButton_Click`, `RunSlimKeyExtraction`, `ExtractSlimKey`,
+`DecryptKeySector0225/0401/1071`, `VerifyExtractedKeySector*`, `VerifySourceKeySector*`,
+`ReadAndSaveSlimInquiry`, `SaveSlimSerialBlock`, `MatchSlimDriveHashes`, `BuildSlimDummyBin`);
+`DetectSlimDG16D4S`.
+
+### 11b. DG-16D5S (Slim2) (was 4g)
+
+The Slim2 primitives and packets, `SendSlim2VendorIntro`, `SendIntroDeviceIdSlim2`,
+`SendSlim2VendorOutro`, `ReadSlim2SpiFlashId`, `ReadSlim2SpiStatus`, `UpdateSlim2SpiLockButton`,
+`UnlockSlim2Drive`, `ComputeSlimUnlockPasswordD5S`, `SendSlimUnlockPasswordD5S`, `EraseFlashSlim2`,
+`EraseSlim2SpiFlashChip`, `WriteSlim2Firmware`, `WriteSlim2SpiFlashChip`, `ReadSlim2SpiFlashChip`,
+`VerifySlimDriveKey`, `DeriveSlimSessionKey`, `ComputeSlimAuthMac`, `ShiftBlockLeftOneBit`, the LTU/LTU2
+conversion in `SpoofTargetFromSource`; `DetectSlimDG16D5S`.
 
 ## Bugs in the original
 
@@ -1278,7 +1343,7 @@ save or flash the wrong data, or hang.
    JungleFlasherWeb change; keep the rest as the original has them, since drives have been flashed that
    way for years. Needed before phase 4's erase and write (4d).
    **Decided for 1 and 2** (the user, 2026-12-12): both stay as the original has them. The other "Fix?"
-   bugs are decided with their phases: 8 and 9 with the slims (4f, 4g), 14 to 16 with the Hitachi (7).
+   bugs are decided with their phases: 8 and 9 with the slims (phase 11), 14 to 16 with the Hitachi (7).
    23 (phase 9's `CreateDummyBin` crash) is open; the port stops where the original crashes.
    **24 fixed** (the user, 2026-12-12): the A8 and FD sequences wait up to 5 s for a ready drive and stop
    at a command the drive didn't take, and LO83info's reset wait gives up after 10 s.

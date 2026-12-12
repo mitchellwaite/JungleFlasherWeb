@@ -6,6 +6,7 @@
 // VerifyDriveKey, so the Hitachi and Samsung probes see "key read succeeded, key not verified".
 
 import { inq7485_l, inq8385_cd } from '../../generated/data/form1_data';
+import { BENQ_0442_IDENTITY } from './benqimage';
 import type { PhatOptions } from './phat';
 
 /** What a simulated drive is: an ATAPI drive, an ATA hard disk, or nothing on the channel. */
@@ -28,7 +29,8 @@ export interface DriveProfile {
   readonly benq?: boolean;
   /**
    * A Lite-On phat's vendor mode, SPI flash and key challenge (phat.ts). Its flash holds a synthetic stock image;
-   * the vendor intro (0x2A) answers 0x52, and only the Lite-On Erase (0x2E) plus a power cycle gets 0x72.
+   * the vendor intro (0x2A) answers 0x52, and only the Lite-On Erase (0x2E) plus a power cycle gets 0x72. With
+   * `model: 'benq'`, a BenQ's (the unlock, then 0x73).
    */
   readonly phat?: PhatOptions;
 }
@@ -124,7 +126,13 @@ export const PROFILES: Readonly<Record<string, DriveProfile>> = {
   },
   'liteon-slim': withBarcode(atapi('liteon-slim', 'PLDS    DG-16D4S        9504'), 96, SLIM_BARCODE),
   'liteon-slim2': withBarcode(atapi('liteon-slim2', 'PLDS    DG-16D5S        1175'), 96, SLIM_BARCODE),
-  benq: atapi('benq', 'PBDS    VAD6038         0442', { benq: true }),
+  // A BenQ VAD6038 0442 with stock firmware (benqimage.ts): the unlock puts it in vendor mode (status 0x73).
+  benq: atapi('benq', BENQ_0442_IDENTITY, { benq: true, phat: { model: 'benq' } }),
+  // The same drive with blank flash (an erase not followed by a write): the boot ROM takes the intro at once.
+  'benq-blank': atapi('benq-blank', BENQ_0442_IDENTITY, {
+    benq: true,
+    phat: { model: 'benq', image: 'blank' },
+  }),
   samsung: atapi('samsung', 'TSSTcorpDVD-ROM TS-H943Ams28', { samsungKey: SAMSUNG_KEY }),
   hitachi: atapi('hitachi', 'HL-DT-STDVD-ROM GDR3120L0047', { hitachiKey: HITACHI_KEY, modeB: true }),
   // The sim's assumption: a 0079 answers the Mode B probe and not the key read.

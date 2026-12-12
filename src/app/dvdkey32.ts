@@ -1,4 +1,4 @@
-// The DVDKey 32 button (phase 4f): the Lite-On phat's drive key from its serial line. DVDKey32 puts the drive
+// The DVDKey 32 button (phase 9): the Lite-On phat's drive key from its serial line. DVDKey32 puts the drive
 // (powered on with its tray half open) into the state where, after 0x300 packets A8 and 0x100 packets FD 0E
 // 'BENQ', it sends a 24-byte key frame on its serial line, which the kit's PL2303 receives. Methods are added to
 // Form1 (form1.ts) by module augmentation, as in ports.ts.

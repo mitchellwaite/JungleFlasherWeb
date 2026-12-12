@@ -2,9 +2,9 @@
 // drive behind it (drive.ts). The libusb shim, the ATA layer and Form1 run on it unchanged.
 //
 // The protocol is ata.cpp's (docs/PLAN.md, "The X360USB PRO's protocol"). The Lite-On phat's vendor packets
-// (50, 51, 52, 'S', 'T', 'c', 'd', 93: handlePhat below) are answered from the drive's vendor mode; the other
-// vendor packets (55, 56, 71 to 74, 81 to 87, 94) come in later phases and until then are recorded as
-// unrecognised and get no reply. A8 and FD are echoed; on a drive the key exploit of DVDKey32 and LO83info works on
+// (50, 51, 52, 'S', 'T', 'c', 'd', 93: handlePhat below), which a BenQ is sent too with its status 0x73 as the ready
+// status, are answered from the drive's vendor mode; the other vendor packets (55, 56, 71 to 74, 81 to 87, 94) come
+// in later phases and until then are recorded as unrecognised and get no reply. A8 and FD are echoed; on a drive the key exploit of DVDKey32 and LO83info works on
 // they are also put to it as ATAPI packets (drive.packetFromAdapter; sim's choice: the other drives never see them, so
 // their state is as before). The version (default 1.0) is the simulator's, not a real firmware version.
 
@@ -424,7 +424,7 @@ export class SimX360Device implements UsbDeviceLike {
         const long = command === 0x64;
         const block = packet.slice(long ? 4 : 2, long ? 264 : 262);
         let success = false;
-        if (phat && status === ready && status === 0x72) {
+        if (phat && status === ready && status === phat.spiStatus) {
           const result = phat.programPage(block, this.spiWaitMs);
           success = result.ok;
           this.extraDelayMs = result.waitedMs;

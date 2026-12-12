@@ -1329,7 +1329,8 @@ Form1.prototype.HandleCk3cpMenuButton = async function (this: Form1, button: num
     if (this.ck3cpMenuLevel === 1) this.ck3cpMenuIndex++;
     else if (this.ck3cpMenuLevel === 2) this.ck3cpSubMenuIndex++;
     else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 1) {
-      // Phase 5: UnlockBenqDrive (as an operation)
+      // The menu's thread ran it at once; here it waits its turn as an operation, as a button's click does.
+      await this.runOperation(() => this.UnlockBenqDrive());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 2) {

@@ -18,17 +18,39 @@
 // - An SPI transaction clocks out `features + count * 256` bytes from the buffer's start (the instruction first) and
 //   clocks in `mid + high * 256` bytes, which land in the buffer right after the out bytes (the sim's reading of how
 //   JungleFlasher reads the results: RDID at 0x8804 after four out bytes, a page at 0x8804, the status at 1).
+//
+// The same class is the simulated BenQ VAD6038 (`model: 'benq'`, phase 5), a MediaTek drive JungleFlasher drives
+// with the phat's primitives. Its differences, all sim's choice from what UnlockBenqDrive and the *Spi73*
+// methods send and expect:
+// - The vendor intro (0x80, LBA low 0x2A) is taken only after the unlock: the 49 blocks of benqMagicKeys_tr,
+//   each encrypted with JungleFlasher's Hitachi cipher, sent in order as the data of ATAPI FD 0F 'BENQ' (a block
+//   that is not the next one starts the count again; the 16 bytes DetectBenqDrive sends are such a block). Until
+//   the power is cycled the intro then answers 0x73 (SPI mode). A locked drive leaves the intro to its ATA layer,
+//   which refuses it. A drive with blank flash takes the intro at once, as the phat's boot ROM does. 0x2E is not
+//   the Lite-On Erase here.
+// - Its vendor bytes are addressed from 0 (the same buffer), and its engine reads the four registers the other
+//   way round: `count + features * 256` bytes out, `high + mid * 256` in (ReadSpi73FlashChip's 4 and 256, the
+//   status read's 1 and 1, the page program's 260). RDID (0x90) gets features 1 and mid 3, which reads as 256 out
+//   and 768 in; the chip answers after its instruction and three address bytes whatever the lengths, and the
+//   engine keeps every byte clocked in, so the ID lands at 4 and 5, where ReadSpi73FlashId reads it.
+// - No key mode, no key challenge, no key exploit.
 
 import { AesDecryptCbcBlock, AesEncryptCbcBlock } from '../../crypto/aes';
+import { DecryptHitachiFirmware } from '../../crypto/hitachi';
+import { benqMagicKeys_tr } from '../../generated/data/form1_data';
+import { benqImageRuns, buildBenqImage, readBenqImageKey } from './benqimage';
 import { buildPhatImage, PHAT_SERIAL_OFFSET, phatImageRuns, readPhatImageKey } from './phatimage';
 import { SimSpiFlash, type SpiFlashOptions } from './spiflash';
 
 export interface PhatOptions {
+  /** A Lite-On phat (the default) or a BenQ VAD6038 (see the file's header). */
+  model?: 'liteon' | 'benq';
   /** The flash chip: its ID, timing and faults. */
   flash?: SpiFlashOptions;
   /**
    * The chip's contents at power-on: a 256 KB image (the default is buildPhatImage(), a synthetic stock 7485
-   * image) or 'blank' (0xFF: a drive after the Lite-On Erase, or a new chip).
+   * image, or for a BenQ buildBenqImage(), a stock 0442) or 'blank' (0xFF: a drive after the Lite-On Erase, or a
+   * new chip).
    */
   image?: Uint8Array | 'blank';
   /** The firmware answers the vendor intro with 0x72 (an iXtreme or LT-Plus drive). Default false (a stock drive: 0x52). */
@@ -49,6 +71,9 @@ export interface PhatOptions {
  * Sim's choice: nothing is measured; DVDKey32 and LO83info both send 0x300, this is a third of that.
  */
 export const SIM_EXPLOIT_A8_PACKETS = 0x100;
+
+/** The BenQ unlock's blocks: benqMagicKeys_tr's 784 bytes, 16 at a time. */
+export const BENQ_UNLOCK_BLOCKS = 49;
 
 /** The five AES keys LO83info reads: synthetic, obvious patterns (key k: 0x10 * (k + 1) + i). */
 export const SIM_LO83_KEYS: readonly Uint8Array[] = [0, 1, 2, 3, 4].map((k) =>
@@ -114,6 +139,9 @@ export function exploitKeyData(key: Uint8Array, inquiry57: number): Uint8Array {
 }
 
 export class SimPhat {
+  readonly model: 'liteon' | 'benq';
+  /** The status of SPI mode: 0x72, or a BenQ's 0x73. */
+  readonly spiStatus: number;
   readonly flash: SimSpiFlash;
   /** The vendor address space: the chip's command and data buffer (0x8800 and, aliased, 0). */
   readonly buffer = new Uint8Array(0x400);
@@ -137,6 +165,9 @@ export class SimPhat {
   /** The last MODE SELECT page 0x3B request authenticated, and its IV. */
   private authenticated = false;
   private challengeIv = new Uint8Array(16);
+  /** A BenQ: the unlock's blocks received in order so far, and whether all were (until the power is cycled). */
+  private unlockProgress = 0;
+  private unlocked = false;
 
   // The key exploit (below).
   readonly exploitable: boolean;
@@ -148,7 +179,10 @@ export class SimPhat {
   private frameSent = false;
 
   constructor(options: PhatOptions = {}) {
-    const image = options.image === 'blank' ? undefined : (options.image ?? buildPhatImage());
+    this.model = options.model ?? 'liteon';
+    this.spiStatus = this.model === 'benq' ? 0x73 : 0x72;
+    const built = (): Uint8Array => (this.model === 'benq' ? buildBenqImage() : buildPhatImage());
+    const image = options.image === 'blank' ? undefined : (options.image ?? built());
     this.flash = new SimSpiFlash(options.flash, image);
     this.firmwareAcceptsIntro = options.firmwareAcceptsIntro ?? false;
     this.introRefusals = options.introRefusals ?? 0;
@@ -156,19 +190,24 @@ export class SimPhat {
     this.exploitable = options.exploitable ?? false;
   }
 
-  /** The drive is in vendor mode (status 0x72 or 0x52). */
+  /** The drive is in vendor mode (status 0x72, 0x73 or 0x52). */
   get inVendor(): boolean {
     return this.vendorStatus !== null;
   }
 
   /** The drive's firmware runs: its flash isn't blank (otherwise only the boot ROM answers, and only the vendor intro). */
   get runs(): boolean {
-    return phatImageRuns(this.flash.data);
+    return this.model === 'benq' ? benqImageRuns(this.flash.data) : phatImageRuns(this.flash.data);
+  }
+
+  /** A BenQ has been sent the whole unlock since its power came on. */
+  get isUnlocked(): boolean {
+    return this.unlocked;
   }
 
   /** The drive key in the flash, as ParseFirmwareImage reads it from an image, or null if there is none. */
   get key(): Uint8Array | null {
-    return readPhatImageKey(this.flash.data);
+    return this.model === 'benq' ? readBenqImageKey(this.flash.data) : readPhatImageKey(this.flash.data);
   }
 
   /**
@@ -206,6 +245,8 @@ export class SimPhat {
     this.words = [];
     this.authenticated = false;
     this.firstIntroPending = true;
+    this.unlockProgress = 0;
+    this.unlocked = false;
     this.flash.powerUp();
   }
 
@@ -222,6 +263,7 @@ export class SimPhat {
     }
     if (this.hung) return true;
     if (cmd === 0x80) {
+      if (this.model === 'benq') return this.benqIntro(regs.lbaLow);
       this.intro(regs.lbaLow);
       return true;
     }
@@ -257,6 +299,35 @@ export class SimPhat {
     }
     this.intros.push(lbaLow);
     this.enterVendor(this.firmwareAcceptsIntro ? 0x72 : 0x52);
+  }
+
+  /** A BenQ's vendor intro: taken from the boot ROM, or after the unlock. False: the ATA layer refuses it. */
+  private benqIntro(lbaLow: number): boolean {
+    if (this.runs && (lbaLow !== 0x2a || !this.unlocked)) return false;
+    if (this.introRefusals > 0) {
+      this.introRefusals--;
+      return true;
+    }
+    this.intros.push(lbaLow);
+    this.enterVendor(0x73);
+    return true;
+  }
+
+  /** A BenQ: the 16 bytes of an ATAPI FD 0F 'BENQ' data-out (UnlockBenqDrive's blocks, DetectBenqDrive's probe). */
+  unlockBlock(data: Uint8Array): void {
+    if (this.model !== 'benq') return;
+    const plain = new Uint8Array(16);
+    DecryptHitachiFirmware(data, plain, 16);
+    const block = (k: number): Uint8Array => benqMagicKeys_tr.slice(k * 16, k * 16 + 16);
+    if (same(plain, block(this.unlockProgress))) this.unlockProgress++;
+    else this.unlockProgress = same(plain, block(0)) ? 1 : 0;
+    if (this.unlockProgress === BENQ_UNLOCK_BLOCKS) {
+      this.unlocked = true;
+      this.unlockProgress = 0;
+      // Measured on the user's VAD6038 0442 (2026-12-12): the intro sent at once after the last block is refused
+      // (status 0xD0, busy); the next, 250 ms later, gives 0x73. So UnlockBenqDrive's first intro fails here too.
+      this.introRefusals = Math.max(this.introRefusals, 1);
+    }
   }
 
   private vendorCommand(cmd: number, regs: PhatRegs): void {
@@ -314,18 +385,34 @@ export class SimPhat {
   }
 
   vendorWrite(addr: number, value: number): void {
-    if (this.vendorStatus !== 0x72) return;
+    if (this.vendorStatus !== this.spiStatus) return;
     const i = this.index(addr);
     if (i !== null) this.buffer[i] = value & 0xff;
   }
 
   /** Command 4: one SPI transaction (see the file's header). Only in SPI mode. */
   spiExec(features: number, count: number, mid: number, high: number): void {
-    if (this.vendorStatus !== 0x72) return;
+    if (this.vendorStatus !== this.spiStatus) return;
+    if (this.model === 'benq') {
+      this.benqSpiExec(features, count, mid, high);
+      return;
+    }
     const outLength = Math.min(features + count * 256, this.buffer.length);
     const inLength = mid | (high << 8);
     const reply = this.flash.transact(this.buffer.slice(0, outLength), inLength);
     this.buffer.set(reply.subarray(0, Math.max(0, this.buffer.length - outLength)), outLength);
+  }
+
+  /** A BenQ's command 4 (see the file's header). */
+  private benqSpiExec(features: number, count: number, mid: number, high: number): void {
+    const outLength = Math.min(count + features * 256, this.buffer.length);
+    const inLength = high + mid * 256;
+    const op = this.buffer[0] ?? 0;
+    // RDID: the chip answers after its instruction and three address bytes, and the engine keeps what it clocks in.
+    const header = op === 0x90 ? Math.min(4, outLength) : outLength;
+    const total = op === 0x90 ? outLength + inLength - header : inLength;
+    const reply = this.flash.transact(this.buffer.slice(0, header), total);
+    this.buffer.set(reply.subarray(0, Math.max(0, this.buffer.length - header)), header);
   }
 
   /**
@@ -427,7 +514,7 @@ export class SimPhat {
   modeSelect(request: Uint8Array): void {
     this.authenticated = false;
     const key = this.key;
-    if (!key || !this.runs || request[8] !== 0x3b) return;
+    if (this.model !== 'liteon' || !key || !this.runs || request[8] !== 0x3b) return;
     this.challengeIv = request.slice(42, 58);
     const first = request.slice(10, 26);
     const second = request.slice(26, 42);

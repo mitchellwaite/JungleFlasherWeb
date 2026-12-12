@@ -11,6 +11,7 @@ export * from './adapter';
 export * from './backend';
 export * from './drive';
 export * from './kits';
+export * from './benqimage';
 export * from './phat';
 export * from './phatimage';
 export * from './profiles';

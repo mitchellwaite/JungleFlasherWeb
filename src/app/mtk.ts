@@ -1,6 +1,7 @@
 // The MTK Flash 32 tab for the Lite-On phat: the vendor intro and outro, the flash chip, read and save, erase,
-// write, the SPI lock, Lite-On Erase and the auto-flash steps (phase 4a, 4b, 4d, 4e). Methods are added to
-// Form1 (form1.ts) by module augmentation, as in ports.ts.
+// write, the SPI lock, Lite-On Erase and the auto-flash steps (phase 4a, 4b, 4d, 4e). Its status 0x73 branches
+// are the BenQ's (phase 5), whose flash methods are in benq.ts. Methods are added to Form1 (form1.ts) by module
+// augmentation, as in ports.ts.
 //
 // What a browser changes:
 // - The CBT hook lines around each MessageBox::Show (SetWindowsHookEx / UnhookWindowsHookEx) are dropped: the
@@ -10,10 +11,10 @@
 //   is the one effect that can exist here, and stays (twice, as the original calls it).
 // - The threads the original starts (DelayedPowerCycleViaComDevice, DelayedPowerOnViaComDevice,
 //   RestoreCk3cpLcdTitleLater) are un-awaited calls. GetTime is timeGetTime, clock() is performance.now().
-// - Drive makes of later phases (Slim, Slim2, BenQ status 0x73, Samsung status 0x70) keep their branches; where
-//   a branch would call a method of a later phase a comment names it. A 0x70 or 0x73 branch of ReadFlashByStatus,
-//   EraseFlashByStatus and WriteFlashByStatus stops at that comment (what follows the calls would report a dump,
-//   a blank or a verify that never happened).
+// - Drive makes of later phases (Slim, Slim2, Samsung status 0x70) keep their branches; where a branch would call
+//   a method of a later phase a comment names it. A 0x70 branch of ReadFlashByStatus, EraseFlashByStatus and
+//   WriteFlashByStatus stops at that comment (what follows the calls would report a dump, a blank or a verify that
+//   never happened).
 //
 // ScanVendorIntroCodes (Form1.h) has no callers and is not ported.
 
@@ -149,10 +150,10 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
   this.flashTypeLabel.Text = '';
   this.logTextBox.AppendText('Sending Vendor Intro to port ' + this.keyPortAddressLabel.Text + '\r\n');
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): SendSlimVendorIntro.
+    // Phase 11 (Slim): SendSlimVendorIntro.
     st = 0;
   } else if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 4g (Slim2): SendSlim2VendorIntro.
+    // Phase 11 (Slim2): SendSlim2VendorIntro.
     st = 0;
   } else st = (await this.SendPhatVendorIntro()) & 0xff;
   this.vendorIntroFlag = false;
@@ -162,7 +163,7 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
     this.logTextBox.AppendText(
       '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
     );
-    // Phase 5 (BenQ): id = ReadSpi73FlashId.
+    id = await this.ReadSpi73FlashId();
   } else if (st === 0x70) {
     this.logTextBox.AppendText('\r\n' + 'Parallel flash found with Status 0x70' + '\r\n');
     this.flashTypeLabel.Text = 'Parallel flash with Status 0x70';
@@ -173,10 +174,10 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
   } else if (st === 0x72) {
     id = await foundSerialFlash(this, 1000);
     if (this.slimCommandsRadioButton.Checked === true) {
-      // Phase 4f (Slim): UpdateSlimSpiLockButton.
+      // Phase 11 (Slim): UpdateSlimSpiLockButton.
     }
     if (this.slim2CommandsRadioButton.Checked === true) {
-      // Phase 4g (Slim2): UpdateSlim2SpiLockButton.
+      // Phase 11 (Slim2): UpdateSlim2SpiLockButton.
     }
     if (this.phatCommandsRadioButton.Checked === true) await this.UpdatePhatSpiLockButton();
     if (id === 0) {
@@ -242,7 +243,7 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
           this.logTextBox.AppendText(
             '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
           );
-          // Phase 5 (BenQ): id = ReadSpi73FlashId.
+          id = await this.ReadSpi73FlashId();
           break;
         }
         if (st === 0x70) {
@@ -257,11 +258,11 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
         if (st === 0x72) {
           id = await foundSerialFlash(this, 1500);
           if (this.slimCommandsRadioButton.Checked === true) {
-            // Phase 4f (Slim): UpdateSlimSpiLockButton.
+            // Phase 11 (Slim): UpdateSlimSpiLockButton.
           }
           if (this.phatCommandsRadioButton.Checked === true) await this.UpdatePhatSpiLockButton();
           if (this.slim2CommandsRadioButton.Checked === true) {
-            // Phase 4g (Slim2): UpdateSlim2SpiLockButton.
+            // Phase 11 (Slim2): UpdateSlim2SpiLockButton.
           }
           if (id === 0) {
             await sleep(1000);
@@ -300,9 +301,7 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
   }
   if (await this.IdentifyFlashChip(id)) return;
   await sleep(1000);
-  if (this.hasBackupFolder && st === 0x73) {
-    // Phase 5 (BenQ): AutoFlashBenq.
-  }
+  if (this.hasBackupFolder && st === 0x73) await this.AutoFlashBenq();
   if (this.hasBackupFolder && st === 0x70) {
     // Phase 6 (Samsung): AutoFlashSamsung.
   }
@@ -332,7 +331,7 @@ Form1.prototype.SendBasicVendorIntro = async function (this: Form1): Promise<voi
     this.logTextBox.AppendText(
       '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
     );
-    // Phase 5 (BenQ): id = ReadSpi73FlashId.
+    id = await this.ReadSpi73FlashId();
   } else if (st === 0x70) {
     this.logTextBox.AppendText('\r\n' + 'Parallel flash found with Status 0x70' + '\r\n');
     this.flashTypeLabel.Text = 'Parallel flash with Status 0x70';
@@ -382,7 +381,7 @@ Form1.prototype.SendBasicVendorIntro = async function (this: Form1): Promise<voi
           this.logTextBox.AppendText(
             '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
           );
-          // Phase 5 (BenQ): id = ReadSpi73FlashId.
+          id = await this.ReadSpi73FlashId();
           break;
         }
         if (st === 0x70) {
@@ -424,7 +423,7 @@ Form1.prototype.QueryFlashDeviceId = async function (this: Form1): Promise<void>
   const st = (await this.SendVendorIntroForModel()) & 0xff;
   if (st === 0x73) {
     this.flashTypeLabel.Text = 'Serial flash with status 0x73';
-    // Phase 5 (BenQ): id = ReadSpi73FlashId.
+    id = await this.ReadSpi73FlashId();
   } else if (st === 0x70) {
     this.flashTypeLabel.Text = 'Parallel flash with Status 0x70';
     // Phase 6 (Samsung): id = ReadParallelFlashId.
@@ -501,31 +500,31 @@ Form1.prototype.ProbeSpiFlashIdAndModel = async function (this: Form1): Promise<
   // ProbeSpiFlashIdAndModel
   let id = 0;
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): id = ReadSlimSpiFlashId.
+    // Phase 11 (Slim): id = ReadSlimSpiFlashId.
     if (id === 0) {
       id = await this.ReadPhatSpiFlashId();
       if (id === 0) {
-        // Phase 4g (Slim2): id = ReadSlim2SpiFlashId.
+        // Phase 11 (Slim2): id = ReadSlim2SpiFlashId.
         if (id !== 0 && this.slim2CommandsRadioButton.Visible === true) {
           this.slim2CommandsRadioButton.Checked = true;
         }
       } else this.phatCommandsRadioButton.Checked = true;
     }
   } else if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 4g (Slim2): id = ReadSlim2SpiFlashId.
+    // Phase 11 (Slim2): id = ReadSlim2SpiFlashId.
     if (id === 0) {
       id = await this.ReadPhatSpiFlashId();
       if (id === 0) {
-        // Phase 4f (Slim): id = ReadSlimSpiFlashId.
+        // Phase 11 (Slim): id = ReadSlimSpiFlashId.
         if (id !== 0) this.slimCommandsRadioButton.Checked = true;
       } else this.phatCommandsRadioButton.Checked = true;
     }
   } else {
     id = await this.ReadPhatSpiFlashId();
     if (id === 0) {
-      // Phase 4g (Slim2): id = ReadSlim2SpiFlashId.
+      // Phase 11 (Slim2): id = ReadSlim2SpiFlashId.
       if (id === 0) {
-        // Phase 4f (Slim): id = ReadSlimSpiFlashId.
+        // Phase 11 (Slim): id = ReadSlimSpiFlashId.
         if (id !== 0) this.slimCommandsRadioButton.Checked = true;
       } else if (this.slim2CommandsRadioButton.Visible === true) this.slim2CommandsRadioButton.Checked = true;
     }
@@ -822,7 +821,7 @@ Form1.prototype.mtkReadFlashButton_Click = function (this: Form1): Promise<void>
 Form1.prototype.ReadDriveFlash = async function (this: Form1): Promise<void> {
   // ReadDriveFlash
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): ReadFlashSlimOnline.
+    // Phase 11 (Slim): ReadFlashSlimOnline.
   } else await this.ReadFlashByStatus();
 };
 
@@ -843,8 +842,13 @@ Form1.prototype.ReadFlashByStatus = async function (this: Form1): Promise<void> 
   } else if (st === 0x73) {
     this.logTextBox.AppendText('Serial flash found with Status 0x73' + '\r\n');
     this.Cursor = Cursors.WaitCursor;
-    // Phase 5 (BenQ): ReadSpi73FlashChip, "Dumped in N mS", SaveBenqDump, "Loading MTK_Flash source file ".
+    await this.ReadSpi73FlashChip(); // its result is ignored (docs/PLAN.md, bug 1: kept)
+    const end = Math.trunc(performance.now());
+    const elapsed = end - start;
+    this.logTextBox.AppendText('\r\n' + 'Dumped in ' + String(elapsed) + 'mS' + '\r\n');
     this.Cursor = Cursors.Arrow;
+    await this.SaveBenqDump();
+    this.logTextBox.AppendText('\r\n' + 'Loading MTK_Flash source file ' + '\r\n');
   } else if (st === 0x72) {
     this.logTextBox.AppendText('Serial flash found with Status 0x72' + '\r\n');
     this.Cursor = Cursors.WaitCursor;
@@ -913,12 +917,12 @@ Form1.prototype.mtkEraseFlashButton_Click = function (this: Form1): Promise<void
 Form1.prototype.EraseDriveFlash = async function (this: Form1): Promise<void> {
   // EraseDriveFlash
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): EraseFlashSlim.
+    // Phase 11 (Slim): EraseFlashSlim.
   }
   // The original's `else` belongs to this second `if`: with Slim selected, EraseFlashByStatus runs as well
   // (docs/PLAN.md, bug 8: kept).
   if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 4g (Slim2): EraseFlashSlim2.
+    // Phase 11 (Slim2): EraseFlashSlim2.
   } else await this.EraseFlashByStatus();
 };
 
@@ -946,7 +950,20 @@ Form1.prototype.EraseFlashByStatus = async function (this: Form1): Promise<void>
     this.Cursor = Cursors.Arrow;
   } else if (st === 0x73) {
     this.logTextBox.AppendText('SPi flash found with Status 0x73' + '\r\n');
-    // Phase 5 (BenQ): EraseSpi73FlashChip, "Blank Test !", ReadSpi73FlashChip, the 0xFF compare.
+    // No wait cursor first, unlike the other two branches; the erase's and the read's results are ignored
+    // (docs/PLAN.md, bug 1: kept).
+    await this.EraseSpi73FlashChip();
+    this.logTextBox.AppendText('Blank Test !' + '\r\n');
+    await this.ReadSpi73FlashChip();
+    this.Cursor = Cursors.Arrow;
+    const read = this.slotData[2]!.image;
+    for (let i = 0; i < 0x40000; i++) {
+      if (read[i] !== 0xff) {
+        this.logTextBox.AppendText('Blank test Failed !' + '\r\n');
+        return;
+      }
+    }
+    this.logTextBox.AppendText('Blank verified OK !' + '\r\n');
   } else if (st === 0x72) {
     this.logTextBox.AppendText('SPi flash found with Status 0x72' + '\r\n');
     this.Cursor = Cursors.WaitCursor;
@@ -980,7 +997,7 @@ Form1.prototype.spiLockButton_Click = function (this: Form1): Promise<void> {
   // spiLockButton_Click
   return this.runOperation(async () => {
     if (this.slimCommandsRadioButton.Checked === true) {
-      // Phase 4f (Slim): ToggleSpiLockSlim.
+      // Phase 11 (Slim): ToggleSpiLockSlim.
     } else await this.ToggleSpiLock();
   });
 };
@@ -1083,9 +1100,9 @@ Form1.prototype.mtkWriteFlashButton_Click = function (this: Form1): Promise<void
 Form1.prototype.WriteDriveFlash = async function (this: Form1): Promise<void> {
   // WriteDriveFlash
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): WriteSlimFirmware.
+    // Phase 11 (Slim): WriteSlimFirmware.
   } else if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 4g (Slim2): WriteSlim2Firmware.
+    // Phase 11 (Slim2): WriteSlim2Firmware.
   } else await this.WriteFlashByStatus();
 };
 
@@ -1142,8 +1159,29 @@ Form1.prototype.WriteFlashByStatus = async function (this: Form1): Promise<void>
       );
       return;
     }
-    // Phase 5 (BenQ): EraseSpi73FlashChip, "Writing target buffer to flash", WriteSpi73FlashChip, the verify
-    // with ReadSpi73FlashChip.
+    this.Cursor = Cursors.WaitCursor;
+    if ((await this.EraseSpi73FlashChip()) === 0) {
+      this.Cursor = Cursors.Arrow;
+      return;
+    }
+    this.logTextBox.AppendText('Writing target buffer to flash' + '\r\n');
+    if ((await this.WriteSpi73FlashChip()) === 1) {
+      this.Cursor = Cursors.Arrow;
+      return;
+    }
+    this.Cursor = Cursors.Arrow;
+    await sleep(500);
+    this.Cursor = Cursors.WaitCursor;
+    this.logTextBox.AppendText('\r\n' + 'Flash Verification Test !');
+    await this.ReadSpi73FlashChip();
+    this.Cursor = Cursors.Arrow;
+    if (readBackDiffers(this)) {
+      this.logTextBox.AppendText('Write Verify Failed !' + '\r\n');
+      return;
+    }
+    this.logTextBox.AppendText('Write verified OK !' + '\r\n\r\n');
+    this.ck3cpLine1 = 'Write verified !';
+    this.ck3cpLine2 = 'OK';
   } else if (st === 0x72) {
     this.logTextBox.AppendText('SPi flash found with Status 0x72' + '\r\n');
     const spi = await this.ReadPhatSpiStatus();
@@ -1223,8 +1261,29 @@ Form1.prototype.ForceWriteFirmwareFromFile = async function (this: Form1): Promi
     // verify with ReadParallelFlashChip.
   } else if (st === 0x73) {
     this.logTextBox.AppendText('SPi flash found with Status 0x73' + '\r\n');
-    // Phase 5 (BenQ): EraseSpi73FlashChip, "Writing target buffer to flash", WriteSpi73FlashChip, the verify
-    // with ReadSpi73FlashChip.
+    this.Cursor = Cursors.WaitCursor;
+    if ((await this.EraseSpi73FlashChip()) === 0) {
+      this.Cursor = Cursors.Arrow;
+      return;
+    }
+    this.logTextBox.AppendText('Writing target buffer to flash' + '\r\n');
+    if ((await this.WriteSpi73FlashChip()) === 1) {
+      this.Cursor = Cursors.Arrow;
+      return;
+    }
+    this.Cursor = Cursors.Arrow;
+    await sleep(500);
+    this.Cursor = Cursors.WaitCursor;
+    this.logTextBox.AppendText('\r\n' + 'Flash Verification Test !');
+    await this.ReadSpi73FlashChip();
+    this.Cursor = Cursors.Arrow;
+    if (readBackDiffers(this)) {
+      this.logTextBox.AppendText('Write Verify Failed !' + '\r\n');
+      return;
+    }
+    this.logTextBox.AppendText('Write verified OK !' + '\r\n\r\n');
+    this.ck3cpLine1 = 'Write verified !';
+    this.ck3cpLine2 = 'OK';
   } else if (st === 0x72) {
     this.logTextBox.AppendText('SPi flash found with Status 0x72' + '\r\n');
     this.Cursor = Cursors.WaitCursor;
@@ -1252,10 +1311,10 @@ Form1.prototype.ForceWriteFirmwareFromFile = async function (this: Form1): Promi
       this.ck3cpLine1 = 'Write verified !';
       this.ck3cpLine2 = 'OK';
     } else if (this.slimCommandsRadioButton.Checked === true) {
-      // Phase 4f (Slim): EraseSlimSpiFlashChip, "Writing target buffer to flash", WriteSlimSpiFlashChip.
+      // Phase 11 (Slim): EraseSlimSpiFlashChip, "Writing target buffer to flash", WriteSlimSpiFlashChip.
       this.Cursor = Cursors.Arrow;
     } else {
-      // Phase 4g (Slim2): EraseSlim2SpiFlashChip, "Writing target buffer to flash", WriteSlim2SpiFlashChip.
+      // Phase 11 (Slim2): EraseSlim2SpiFlashChip, "Writing target buffer to flash", WriteSlim2SpiFlashChip.
       this.Cursor = Cursors.Arrow;
     }
   } else {
@@ -1358,9 +1417,9 @@ Form1.prototype.SendVendorIntroForModel = async function (this: Form1): Promise<
   let result = 0;
   if (this.phatCommandsRadioButton.Checked === true) result = await this.SendPhatVendorIntro();
   else if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): result = SendSlimVendorIntro.
+    // Phase 11 (Slim): result = SendSlimVendorIntro.
   } else {
-    // Phase 4g (Slim2): result = SendSlim2VendorIntro.
+    // Phase 11 (Slim2): result = SendSlim2VendorIntro.
   }
   return result;
 };
@@ -1369,12 +1428,12 @@ Form1.prototype.SendVendorOutroForModel = async function (this: Form1): Promise<
   // SendVendorOutroForModel
   let result = 0;
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): result = SendSlimVendorOutro.
+    // Phase 11 (Slim): result = SendSlimVendorOutro.
   }
   // The original's `else` belongs to this second `if`: with Slim selected, the Phat outro is sent as well
   // (docs/PLAN.md, bug 8: kept).
   if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 4g (Slim2): result = SendSlim2VendorOutro.
+    // Phase 11 (Slim2): result = SendSlim2VendorOutro.
   } else result = await this.SendPhatVendorOutro();
   return result;
 };
@@ -1383,12 +1442,12 @@ Form1.prototype.ReadSpiFlashChipForModel = async function (this: Form1): Promise
   // ReadSpiFlashChipForModel
   let result = 0;
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): result = ReadSlimSpiFlashChip.
+    // Phase 11 (Slim): result = ReadSlimSpiFlashChip.
   }
   // The original's `else` belongs to this second `if`: with Slim selected, the Phat read runs as well
   // (docs/PLAN.md, bug 8: kept).
   if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 4g (Slim2): result = ReadSlim2SpiFlashChip.
+    // Phase 11 (Slim2): result = ReadSlim2SpiFlashChip.
   } else result = await this.ReadPhatSpiFlashChip();
   return result;
 };
@@ -1396,7 +1455,7 @@ Form1.prototype.ReadSpiFlashChipForModel = async function (this: Form1): Promise
 Form1.prototype.SendSpiWriteEnableForModel = async function (this: Form1): Promise<number> {
   // SendSpiWriteEnableForModel
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 4f (Slim): if (SendSlimSpiWriteEnable() == 1) return 1;
+    // Phase 11 (Slim): if (SendSlimSpiWriteEnable() == 1) return 1;
   } else {
     if ((await this.SendPhatSpiWriteEnable()) === 1) return 1;
   }

@@ -611,7 +611,10 @@ export class SimDrive {
     if (p.hitachiKey && matches(cdb, CDB_HITACHI_KEY)) return { kind: 'in', data: p.hitachiKey.slice() };
     if (p.modeB && matches(cdb, CDB_HITACHI_MODE_B)) return { kind: 'none' };
     if (p.samsungKey && matches(cdb, CDB_SAMSUNG_KEY)) return { kind: 'in', data: p.samsungKey.slice() };
-    if (p.benq && matches(cdb, CDB_BENQ)) return { kind: 'out', length: 16, done: () => undefined };
+    // A BenQ takes the 16 bytes as a block of its unlock (SimPhat.unlockBlock); a drive without its vendor mode
+    // only accepts them.
+    if (p.benq && matches(cdb, CDB_BENQ))
+      return { kind: 'out', length: 16, done: (data) => this.phat?.unlockBlock(data) };
     return { kind: 'check', key: SENSE_ILLEGAL_REQUEST, asc: ASC_INVALID_COMMAND };
   }
 
