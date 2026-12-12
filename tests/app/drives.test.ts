@@ -101,7 +101,7 @@ describe('DetectDriveMake', () => {
     expect(form.logTextBox.Text).toContain('Drive is Hitachi.. \r\n');
     expect(form.logTextBox.Text).not.toContain('78/79');
     expect(form.hitachiRev47RadioButton.Checked).toBe(true);
-    // The key is not verified yet (phase 6): nothing about it is logged.
+    // The key is not verified yet (phase 7): nothing about it is logged.
     expect(form.logTextBox.Text).not.toContain('Drive key');
     expect(form.logTextBox.Text).not.toContain('Key ');
   });

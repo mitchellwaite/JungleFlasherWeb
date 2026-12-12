@@ -68,7 +68,7 @@ function ataString(target: Uint8Array, firstWord: number, chars: number, text: s
 export class SimDrive {
   readonly profile: DriveProfile;
   busyMs: number | Readonly<Record<number, number>>;
-  /** Vendor mode: the status the drive shows instead of its own (phase 3 adds the vendor protocol). */
+  /** Vendor mode: the status the drive shows instead of its own (phase 4 adds the vendor protocol). */
   vendorStatus: number | null;
 
   private error = 0;

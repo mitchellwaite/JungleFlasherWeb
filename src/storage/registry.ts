@@ -1,7 +1,7 @@
 // The registry as JungleFlasher uses it (HKCU\JungleFlasher, string values), kept in localStorage so
 // ported code reads as its source: `Registry.CurrentUser.CreateSubKey("JungleFlasher")`, `GetValue`,
 // `SetValue`. Each key is one localStorage entry, `jf:HKCU\<path>`, holding its values as JSON.
-// (The key database, HKCU\JF_KeyDB, moves to IndexedDB in phase 7: docs/PLAN.md, decision 6.)
+// (The key database, HKCU\JF_KeyDB, moves to IndexedDB in phase 8: docs/PLAN.md, decision 6.)
 
 const PREFIX = 'jf:HKCU\\';
 

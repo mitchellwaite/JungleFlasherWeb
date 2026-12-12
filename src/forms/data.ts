@@ -1,6 +1,6 @@
 // DataSet, DataTable and DataColumn (as far as the Key DataBase Viewer uses them) and DataGrid, .NET
 // 1.1's grid. Phase 1 draws the grid and its rows; the viewer's own behaviour (table styles, hit
-// tests, row selection from code) comes with the key database in phase 7.
+// tests, row selection from code) comes with the key database in phase 8.
 
 import { Control } from './control';
 import { Event, EventArgs } from './core';

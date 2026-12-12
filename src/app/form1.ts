@@ -86,7 +86,7 @@ export class Form1 extends FormOf(design) {
   selectedIoPortIndex = 0;
   /** The I/O ports the three combo boxes list (AtaChannelInfo channelList[32]). */
   channelList: AtaChannelInfo[] = Array.from({ length: 32 }, () => new AtaChannelInfo());
-  // What the key database says of the drive (phase 7).
+  // What the key database says of the drive (phase 8).
   keyDbKeyText = '';
   keyDbRecordIndex = '';
   keyDbLastFile = '';
@@ -415,7 +415,7 @@ export class Form1 extends FormOf(design) {
       // EnumerateComPorts finds none: a browser has no COM ports (decision 5).
       this.logTextBox.AppendText('Found 0 Com Ports.' + '\r\n');
     }
-    // Phase 3: AllocateSlotBuffers.
+    // Phase 4: AllocateSlotBuffers.
     // JungleFlasherWeb change (the user's decision of 2026-12-12, docs/PLAN.md decision 9): a browser has no
     // command-line arguments, and the Welcome splash the original shows then is dropped.
     if (this.hasBackupFolder) {
@@ -707,7 +707,7 @@ export class Form1 extends FormOf(design) {
   async Form1_KeyDown(_sender: unknown, e: KeyEventArgs): Promise<void> {
     const ctrl = e.Modifiers === Keys.Control;
     // Ctrl+F1, Ctrl+F2: the Explorer verbs for .bin files (RegisterBinFileVerbs): dropped (decision 8).
-    // Ctrl+F3: phase 4 (the MTK Flash 32 tab and SendBasicVendorIntro).
+    // Ctrl+F3: phase 5 (the MTK Flash 32 tab and SendBasicVendorIntro).
     // Ctrl+F4 closes the browser's tab before the page sees it: OpenLtPlusFirmwareFile is on the
     // Target menu's "Load LT-Plus" as well.
     if (ctrl && e.KeyCode === Keys.F5) await this.#setWorkingFolder();
@@ -722,9 +722,9 @@ export class Form1 extends FormOf(design) {
       if (this.modeSelectTransferRadioButton.Enabled) this.ramPokeTransferRadioButton.Enabled = true;
       else this.ramPokeTransferRadioButton.Enabled = false;
     }
-    // Ctrl+F9: LastPciBus, the PCI scan: dropped. Ctrl+F10: phase 7 (AddSourceKeyToDatabase).
-    // Ctrl+F12: phase 7 (ShowKeyDatabaseInNotepad). Ctrl+Shift+F1, Ctrl+Shift+F10: phase 5 (Samsung).
-    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 3 (SendBlankSlimPassword, LockSlimSpiStatus).
+    // Ctrl+F9: LastPciBus, the PCI scan: dropped. Ctrl+F10: phase 8 (AddSourceKeyToDatabase).
+    // Ctrl+F12: phase 8 (ShowKeyDatabaseInNotepad). Ctrl+Shift+F1, Ctrl+Shift+F10: phase 6 (Samsung).
+    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 4 (SendBlankSlimPassword, LockSlimSpiStatus).
     if (e.Shift && e.Control && e.KeyCode === Keys.F12) this.usePortIoRadioButton.Enabled = true;
   }
 
@@ -780,7 +780,7 @@ export class Form1 extends FormOf(design) {
 
   /** Ctrl+F7: a new session, in a new job folder. */
   async #newSession(): Promise<void> {
-    // Phase 3: clearing the source and target slots (ClearSourceFirmwareInfo, ClearTargetFields).
+    // Phase 4: clearing the source and target slots (ClearSourceFirmwareInfo, ClearTargetFields).
     await this.runOperation(() => this.ApplySelectedPort());
     this.driveKeyLabel.Text = '';
     this.driveKeyStatusLabel.Text = '';
@@ -812,7 +812,7 @@ export class Form1 extends FormOf(design) {
   }
 
   // -------------------------------------------------------------------------------------------------
-  // Opening firmware files (phase 1 picks and reads them; LoadFirmwareFile's parsing is phase 3)
+  // Opening firmware files (phase 1 picks and reads them; LoadFirmwareFile's parsing is phase 4)
 
   // OpenSource_Click
   async OpenSource_Click(): Promise<void> {
@@ -826,7 +826,7 @@ export class Form1 extends FormOf(design) {
 
   // OpenSourceFirmwareFile
   async OpenSourceFirmwareFile(slot: number): Promise<void> {
-    // Phase 3: ClearSourceFirmwareInfo.
+    // Phase 4: ClearSourceFirmwareInfo.
     const opened = await openFileDialog(
       'Firmware file (*.bin)|*.bin|All Files (*.*)|*.*',
       this.hasBackupFolder ? this.workingFolder : null,
@@ -880,7 +880,7 @@ export class Form1 extends FormOf(design) {
 
   // sourceSerialTabPage_DragDrop (the Source pages' DragDrop)
   async sourceSerialTabPage_DragDrop(_sender: unknown, e: DragEventArgs): Promise<void> {
-    // Phase 3: ClearSourceFirmwareInfo.
+    // Phase 4: ClearSourceFirmwareInfo.
     const files = e.Data.GetData(DataFormats.FileDrop);
     const file = Array.isArray(files) ? files[0] : undefined;
     if (file) await this.LoadFirmwareFile(file, 0);
@@ -898,15 +898,15 @@ export class Form1 extends FormOf(design) {
     if (file) await this.LoadFirmwareFile(file, 1);
   }
 
-  /** The last file read for each slot (phase 3 parses it). */
+  /** The last file read for each slot (phase 4 parses it). */
   readonly loadedFiles = new Map<number, { name: string; bytes: Uint8Array }>();
 
-  // LoadFirmwareFile: phase 1 reads the file; phase 3 ports the rest (identifying and parsing it).
+  // LoadFirmwareFile: phase 1 reads the file; phase 4 ports the rest (identifying and parsing it).
   async LoadFirmwareFile(file: File, slot: number): Promise<void> {
     const bytes = new Uint8Array(await file.arrayBuffer());
     this.loadedFiles.set(slot, { name: file.name, bytes });
     console.info(
-      `JungleFlasherWeb: read ${file.name} (${bytes.length} bytes) for slot ${slot}; LoadFirmwareFile is phase 3.`,
+      `JungleFlasherWeb: read ${file.name} (${bytes.length} bytes) for slot ${slot}; LoadFirmwareFile is phase 4.`,
     );
   }
 }

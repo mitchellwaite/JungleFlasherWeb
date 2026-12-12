@@ -93,7 +93,7 @@ Form1.prototype.IdentifySelectedDrive = async function (this: Form1): Promise<nu
   st = (await ReadReg16(ctx.regs.command)) & 0xff;
   if (st === 0x70 || st === 0x72 || st === 0x73) {
     setDriveLabels(this, 'Drive in Vendor Mode!', '', '', '');
-    // Phase 3: QueryFlashDeviceId, when doDeviceIdCheckBox is checked.
+    // Phase 4: QueryFlashDeviceId, when doDeviceIdCheckBox is checked.
     this.Cursor = Cursors.Arrow;
     return 0;
   }
@@ -198,7 +198,7 @@ Form1.prototype.IdentifySelectedDrive = async function (this: Form1): Promise<nu
     this.Cursor = Cursors.Arrow;
     return 1;
   }
-  // Phase 7: the barcode's key database lookup (JF_KeyDB\SerList[barcode], then the record's Key, JobName,
+  // Phase 8: the barcode's key database lookup (JF_KeyDB\SerList[barcode], then the record's Key, JobName,
   // WorkingDir and LastFile, VerifyDriveKey and the "Key found in KeyDB at record" log lines). Until then the
   // barcode is never found, and what the original's not-found branch ends with is done:
   void barcode;
@@ -348,7 +348,7 @@ Form1.prototype.DetectHitachiAndCheckKeyDb = async function (this: Form1): Promi
   cdb[10] = 0;
   cdb[11] = 16;
   if (await AtapiDataIn(cdb, 12, dev, 0x200, drvKey, done, 16, 1, ctx)) return 0;
-  // Phase 6 (Hitachi), with phase 7 (the key database): VerifyDriveKey(drvKey), and when it passes the lookup of
+  // Phase 7 (Hitachi), with phase 8 (the key database): VerifyDriveKey(drvKey), and when it passes the lookup of
   // the key in JF_KeyDB\KeyList, the "Drive key ..." and "Key found in KeyDB at record ..." log lines, the
   // Verified pictures and their tool tips, the menu items and keyDbRecordIndex. The key is never logged here.
   // Whether or not the key verified, the original returns 1 after a successful read.
@@ -405,7 +405,7 @@ Form1.prototype.DetectSamsungAndCheckKeyDb = async function (this: Form1): Promi
   cdb[8] = 4;
   cdb[9] = 7;
   if (await AtapiDataIn(cdb, cdbLen, dev, 0x200, drvKey, done, len, 1, ctx)) return 0;
-  // Phase 5 (Samsung), with phase 7 (the key database): VerifyDriveKey(drvKey), and when it passes the lookup of
+  // Phase 6 (Samsung), with phase 8 (the key database): VerifyDriveKey(drvKey), and when it passes the lookup of
   // the key in JF_KeyDB\KeyList, the "Key found in KeyDB at record ..." log lines, the Verified pictures and
   // their tool tips, the menu items and keyDbRecordIndex. The key is never logged here.
   // Whether or not the key verified, the original returns 1 after a successful read.

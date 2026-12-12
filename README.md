@@ -20,8 +20,9 @@ shortcuts. It finds the X360USB PRO (or Bad Ass) over WebUSB, lists it as an I/O
 drive behind it (vendor, model, firmware, make) as JungleFlasher does; so far it has done that only with
 the simulated adapter. Nothing reads or writes a drive's flash yet.
 
-Next come the functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, then the rest of
-JungleFlasher.
+Next comes Xecuter's CK3i and CK3 Pro, which switch the drive's power and tray, and with them tests
+that run the app against a real drive unattended. Then come the functions for flashing Lite-On drives,
+then BenQ, Samsung and Hitachi, then the rest of JungleFlasher.
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from
@@ -42,14 +43,17 @@ All the drives JungleFlasher flashes, through the adapter:
 
 - **Xecuter X360USB PRO** (USB `11D4:8333`), and its sibling the X360USB "Bad Ass" (`11D4:8337`), which
   JungleFlasher drives with the same protocol.
+- **Xecuter CK3i** (`11D4:8339`) and **CK3 Pro** (`11D4:832E`), for the drive's power and tray (planned,
+  next). Both are Prolific PL2303 chips that go on the WinUSB driver (Zadig), like the adapter; Xecuter's
+  own drivers for them don't install on 64-bit Windows 10.
 
 Not supported, because a browser cannot reach them: drives on a PC's own SATA/IDE controller (the
 original's port I/O kernel driver), drives through Windows drive letters (WinAPI mode), and generic USB
 mass-storage enclosures (browsers block WebUSB access to mass-storage devices). For the same reason
 the Hitachi tab works in Port I/O mode only: JungleFlasher's WinAPI mode hands the drive to Windows as a
-mass-storage device. The COM-port pieces (the DVDKey32 button's probe key read, and the CK3i, CK3 Pro
-LCD and Xtractor power and tray control) are not supported in the first versions; their controls are
-shown, disabled, and the app asks you to power-cycle the drive by hand where a kit would have.
+mass-storage device. The other COM-port pieces (the DVDKey32 button's probe key read, and the Xtractor
+power and tray control) are not supported in the first versions; their controls are shown, disabled.
+Without a CK3i or CK3 Pro, the app asks you to power-cycle the drive by hand, as JungleFlasher does.
 
 The app contains no firmware images and never downloads any. You supply the iXtreme LT-Plus and stock
 firmware images yourself, as with desktop JungleFlasher: load them by hand, or put them in a `firmware`
