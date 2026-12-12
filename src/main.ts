@@ -1,22 +1,64 @@
 import './forms/theme.css';
+import { reportMissingApis } from './app/browser';
+import { Form1 } from './app/form1';
 import { APP_TITLE } from './app/title';
-import { createWindow } from './forms/window';
-import { Form1 } from './generated/ui';
+import {
+  CancelEventArgs,
+  EventArgs,
+  MessageBoxButtons,
+  MessageBoxIcon,
+  setErrorReporter,
+} from './forms/core';
+import { blockStrayDrops, type Form } from './forms/form';
+import { MessageBox } from './forms/messagebox';
+import { Common_Barcode } from './dialogs/commonBarcode';
+import { DataBaseView } from './dialogs/dataBaseView';
+import { DumpFile } from './dialogs/dumpFile';
+import { FixSerial } from './dialogs/fixSerial';
+import { FreeKey } from './dialogs/freeKey';
+import { Job_history } from './dialogs/jobHistory';
+import { KeyCR } from './dialogs/keyCr';
+import { ProjectName } from './dialogs/projectName';
+import { WorkingFolder } from './dialogs/workingFolder';
 
-// Phase 0: the main window, empty, at Form1's client size. Phase 1 fills it.
-const { width, height } = Form1.props.ClientSize;
-const icon = Form1.props.Icon.url;
-const main = createWindow({
-  title: APP_TITLE,
-  icon,
-  clientWidth: width,
-  clientHeight: height,
-  maximizeBox: Form1.props.MaximizeBox,
+/** `?dialog=FreeKey` opens a dialog over the main window once it is up: for checking the forms' looks. */
+const DIALOGS: Record<string, () => Form> = {
+  Common_Barcode: () => new Common_Barcode(),
+  DataBaseView: () => new DataBaseView(),
+  DumpFile: () => new DumpFile(),
+  FixSerial: () => new FixSerial(),
+  FreeKey: () => new FreeKey(),
+  Job_history: () => new Job_history(),
+  KeyCR: () => new KeyCR(),
+  ProjectName: () => new ProjectName(),
+  WorkingFolder: () => new WorkingFolder(),
+};
+
+// An exception that escapes a handler: shown, as WinForms' unhandled-exception dialog showed it.
+setErrorReporter((error) => {
+  console.error(error);
+  const message = error instanceof Error ? error.message : String(error);
+  void MessageBox.Show(message, APP_TITLE, MessageBoxButtons.OK, MessageBoxIcon.Hand);
 });
-document.body.append(main.element);
-document.title = APP_TITLE;
 
-const favicon = document.createElement('link');
-favicon.rel = 'icon';
-favicon.href = icon;
-document.head.append(favicon);
+const form = new Form1();
+form.Text = APP_TITLE;
+document.title = APP_TITLE;
+if (form.Icon) {
+  const favicon = document.createElement('link');
+  favicon.rel = 'icon';
+  favicon.href = form.Icon;
+  document.head.append(favicon);
+}
+blockStrayDrops();
+
+// Closing the page is closing the window: Form1_Closing, then Form1_Closed.
+window.addEventListener('pagehide', () => {
+  form.Closing.invoke(form, new CancelEventArgs());
+  form.Closed.invoke(form, EventArgs.Empty);
+});
+
+await form.showMain();
+const dialog = new URLSearchParams(location.search).get('dialog');
+if (dialog && DIALOGS[dialog]) await DIALOGS[dialog]().ShowDialog(form);
+await reportMissingApis();

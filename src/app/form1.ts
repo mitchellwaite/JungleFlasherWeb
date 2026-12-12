@@ -1,0 +1,784 @@
+// Form1, JungleFlasher's main window. Its components come from the generated design (a field per
+// control, named as in the decompilation's Form1.h); its methods are ported from Form1.h and keep their
+// names. Phase 1 has what needs no drive: the settings, the log, the working folder and job, the
+// views and shortcuts, opening files. Later phases add the rest, by tab.
+
+import { FormOf } from '../forms/build';
+import type { Control } from '../forms/control';
+import {
+  CheckState,
+  Cursors,
+  DataFormats,
+  DialogResult,
+  DragDropEffects,
+  type DragEventArgs,
+  type KeyEventArgs,
+  Keys,
+  MessageBoxButtons,
+  MessageBoxIcon,
+} from '../forms/core';
+import { MessageBox } from '../forms/messagebox';
+import { ProjectName } from '../dialogs/projectName';
+import { WorkingFolder } from '../dialogs/workingFolder';
+import { Form1 as design } from '../generated/ui';
+import {
+  canWrite,
+  createFolder,
+  folderExists,
+  loadFolder,
+  saveFolder,
+  SessionLogFile,
+} from '../storage/folders';
+import { Registry } from '../storage/registry';
+import { openFileDialog, openTextWindow } from './files';
+import { APP_TITLE } from './title';
+
+/** asctime(localtime(now)) as the C runtime writes it, without its "\n": "Sat Dec 12 09:05:03 2026". */
+export function asctime(date: Date): string {
+  const day = date.toLocaleString('en-US', { weekday: 'short' });
+  const month = date.toLocaleString('en-US', { month: 'short' });
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${day} ${month} ${String(date.getDate()).padStart(2, ' ')} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())} ${date.getFullYear()}`;
+}
+
+/** The log's session header (Form1_Load and Ctrl+F7). The program's own name and version is this one's. */
+export function sessionHeader(now: Date): string {
+  return `${'~'.repeat(93)}\r\n${APP_TITLE}\r\nSession Started ${asctime(now)}\r\n\r\n`;
+}
+
+// Why controls for what a browser can't do are disabled (docs/PLAN.md, decision 5).
+const NO_PC_PORTS = "Not in the web version: a browser can't reach the PC's own ports.";
+const USB_ONLY = 'Always on in the web version: drives are reached through the X360USB PRO.';
+const NO_WIN_API = "Not in the web version: a browser can't reach drives through Windows. Port I/O is used.";
+const NO_DRIVE_LETTERS = "Not in the web version: a browser can't reach drives by drive letter.";
+const NO_COM_PORTS = "Not in the web version: a browser can't open COM ports.";
+
+export class Form1 extends FormOf(design) {
+  // Form1.h's fields (the ones phase 1 uses).
+  isFormReady = false;
+  savedComPortIndex = '-1';
+  usbOnlySetting = '0';
+  backupFolderPath = '';
+  hasBackupFolder = false;
+  workingFolderPath = '';
+  currentJobName = '';
+  hitachiOperation = 0;
+  hitachiOperationText = '';
+  hitachiRevision = 0;
+  hitachiRevisionText = '';
+  hitachiTransferMethod = 0;
+  hitachiTransferMethodText = '';
+  isHackerMode = false;
+  isKeyDbDisabled = false;
+
+  /** The folders behind backupFolderPath and workingFolderPath (the current directory). */
+  backupFolder: FileSystemDirectoryHandle | null = null;
+  workingFolder: FileSystemDirectoryHandle | null = null;
+  /** jf.log in the working folder, written as the session goes (storage/folders.ts). */
+  readonly sessionLog = new SessionLogFile();
+
+  constructor() {
+    super();
+    // Form1(void)
+    this.Cursor = Cursors.AppStarting;
+    this.logTextBox.TextChanged.add(() => this.sessionLog.changed(this.logTextBox.Text));
+    this.sessionLog.onError = () => {
+      void MessageBox.Show(`${this.workingFolderPath}\\jf.log`, "Can't open log file", MessageBoxButtons.OK);
+    };
+  }
+
+  // -------------------------------------------------------------------------------------------------
+  // Startup and settings
+
+  // Form1_Load
+  async Form1_Load(): Promise<void> {
+    this.Cursor = Cursors.AppStarting;
+    this.isFormReady = false;
+    let doCom: string;
+    let doDevID: string;
+    // Dropped: FindWindow for the message boxes' CBT hook (MessageBox centres itself), and the window's
+    // place from Left and Top (the page places it: docs/PLAN.md, decision 8).
+    const key = Registry.CurrentUser.CreateSubKey('JungleFlasher');
+    let advView: string;
+    let scsiPorts: string;
+    let viaPortsOnly: string;
+    let onlyDummy: string;
+    let xswitch: string;
+    let hitRev: string;
+    let permPortIO: string | null = null;
+    let hackerMode: string | null = null;
+    let noKeepDB: string | null = null;
+    let hitTran: string;
+    let delay32: string | null = null;
+
+    // IOPort: the I/O port list comes in phase 2.
+    if (key.GetValue('IOPort') === null) key.SetValue('IOPort', '0');
+    if (key.GetValue('COMPort') !== null) this.savedComPortIndex = key.GetValue('COMPort') ?? '';
+    else {
+      this.savedComPortIndex = '-1';
+      key.SetValue('COMPort', '-1');
+    }
+    advView = key.GetValue('AdvView') ?? '';
+    if (key.GetValue('AdvView') === null) {
+      advView = '0';
+      key.SetValue('AdvView', '0');
+    }
+    scsiPorts = key.GetValue('ScsiPorts') ?? '';
+    if (key.GetValue('ScsiPorts') === null) {
+      scsiPorts = '0';
+      key.SetValue('ScsiPorts', '0');
+    }
+    viaPortsOnly = key.GetValue('ViaPortsOnly') ?? '';
+    if (key.GetValue('ViaPortsOnly') === null) {
+      viaPortsOnly = '1';
+      key.SetValue('ViaPortsOnly', '0');
+    }
+    onlyDummy = key.GetValue('OnlyDummy') ?? '';
+    if (key.GetValue('OnlyDummy') === null) {
+      onlyDummy = '0';
+      key.SetValue('OnlyDummy', '0');
+    }
+    xswitch = key.GetValue('Xswitch') ?? '';
+    if (key.GetValue('Xswitch') === null) {
+      xswitch = '0';
+      key.SetValue('Xswitch', '0');
+    }
+    hitRev = key.GetValue('HitRev') ?? '';
+    if (key.GetValue('HitRev') === null) {
+      hitRev = '47';
+      key.SetValue('HitRev', '47');
+    }
+    // HitAPi is read below as "0": there is no WinAPI mode.
+    if (key.GetValue('HitAPi') === null) key.SetValue('HitAPi', '1');
+    if (key.GetValue('PermPortIO') !== null) permPortIO = key.GetValue('PermPortIO');
+    if (key.GetValue('HackerMode') !== null) hackerMode = key.GetValue('HackerMode');
+    if (key.GetValue('NoKeepDB') !== null) noKeepDB = key.GetValue('NoKeepDB');
+    hitTran = key.GetValue('HitTran') ?? '';
+    if (key.GetValue('HitTran') === null) {
+      hitTran = '1';
+      key.SetValue('HitTran', '1');
+    }
+    if (key.GetValue('BackupFolder') !== null) {
+      this.backupFolderPath = key.GetValue('BackupFolder') ?? '';
+      this.hasBackupFolder = true;
+    } else this.hasBackupFolder = false;
+    doCom = key.GetValue('DoCom') ?? '';
+    if (key.GetValue('DoCom') === null) {
+      doCom = '1';
+      key.SetValue('DoCom', '1');
+    }
+    if (key.GetValue('DoIO') === null) key.SetValue('DoIO', '1');
+    // DoDrives (ListCdDvdDrives): a browser has no drive letters (decision 5).
+    if (key.GetValue('DoDrives') === null) key.SetValue('DoDrives', '1');
+    doDevID = key.GetValue('DoDevID') ?? '';
+    if (key.GetValue('DoDevID') === null) {
+      doDevID = '0';
+      key.SetValue('DoDevID', '0');
+    }
+    if (key.GetValue('DoUSBOnly') !== null) this.usbOnlySetting = key.GetValue('DoUSBOnly') ?? '';
+    else {
+      this.usbOnlySetting = '0';
+      key.SetValue('DoUSBOnly', '0');
+    }
+    if (key.GetValue('Delay32') !== null) delay32 = key.GetValue('Delay32');
+    // NetBook is read and never used.
+    if (key.GetValue('WriteKey') !== null) this.targetWriteKeyMenuItem.Visible = true;
+    key.Close();
+
+    // The web version reaches drives only through the X360USB PRO, with Port I/O (decision 5).
+    this.usbOnlySetting = '1';
+    const hitAPi: string = '0';
+
+    // The folder behind BackupFolder: a browser keeps a handle, not a path.
+    if (this.hasBackupFolder) {
+      this.backupFolder = await loadFolder('BackupFolder');
+      if (!this.backupFolder) this.hasBackupFolder = false;
+    }
+
+    // Dropped: the screen size and the window's position (decision 8).
+    if (advView === '1') this.advancedViewCheckBox.CheckState = CheckState.Checked;
+    else this.advancedViewCheckBox.CheckState = CheckState.Unchecked;
+    if (scsiPorts === '1') {
+      this.keyNonIdePortsCheckBox.CheckState = CheckState.Checked;
+      this.mtkNonIdePortsCheckBox.CheckState = CheckState.Checked;
+    } else {
+      this.keyNonIdePortsCheckBox.CheckState = CheckState.Unchecked;
+      this.mtkNonIdePortsCheckBox.CheckState = CheckState.Unchecked;
+    }
+    if (viaPortsOnly === '0') {
+      this.keyViaPortsOnlyCheckBox.CheckState = CheckState.Unchecked;
+      this.mtkViaPortsOnlyCheckBox.CheckState = CheckState.Unchecked;
+      this.keyNonIdePortsCheckBox.Enabled = true;
+      this.mtkNonIdePortsCheckBox.Enabled = true;
+      this.usePortIoRadioButton.Enabled = false;
+      this.useWinApiRadioButton.Checked = true;
+    } else {
+      this.keyViaPortsOnlyCheckBox.CheckState = CheckState.Checked;
+      this.mtkViaPortsOnlyCheckBox.CheckState = CheckState.Checked;
+      this.keyNonIdePortsCheckBox.Enabled = false;
+      this.mtkNonIdePortsCheckBox.Enabled = false;
+      this.usePortIoRadioButton.Enabled = true;
+    }
+    if (onlyDummy === '0') this.dummyBinOnlyCheckBox.CheckState = CheckState.Unchecked;
+    else this.dummyBinOnlyCheckBox.CheckState = CheckState.Checked;
+    if (xswitch === '0') this.kitFunctionsCheckBox.CheckState = CheckState.Unchecked;
+    else this.kitFunctionsCheckBox.CheckState = CheckState.Checked;
+    if (doDevID === '1') this.doDeviceIdCheckBox.CheckState = CheckState.Checked;
+    else this.doDeviceIdCheckBox.CheckState = CheckState.Unchecked;
+    if (this.usbOnlySetting === '1') {
+      this.keyUsbOnlyCheckBox.CheckState = CheckState.Checked;
+      this.mtkUsbOnlyCheckBox.CheckState = CheckState.Checked;
+      this.keyNonIdePortsCheckBox.Enabled = false;
+      this.mtkNonIdePortsCheckBox.Enabled = false;
+      this.keyViaPortsOnlyCheckBox.Enabled = false;
+      this.mtkViaPortsOnlyCheckBox.Enabled = false;
+      this.usePortIoRadioButton.Enabled = true;
+      this.useWinApiRadioButton.Checked = true;
+    } else {
+      this.keyUsbOnlyCheckBox.CheckState = CheckState.Unchecked;
+      this.mtkUsbOnlyCheckBox.CheckState = CheckState.Unchecked;
+      this.keyNonIdePortsCheckBox.Enabled = true;
+      this.mtkNonIdePortsCheckBox.Enabled = true;
+      this.keyViaPortsOnlyCheckBox.Enabled = true;
+      this.mtkViaPortsOnlyCheckBox.Enabled = true;
+      this.usePortIoRadioButton.Enabled = false;
+      this.useWinApiRadioButton.Checked = true;
+    }
+    this.hitachiOperation = 0;
+    this.hitachiOperationText = 'Dump';
+    this.dumpDriveRadioButton.Checked = true;
+    if (hitRev === '32') {
+      this.hitachiRev32RadioButton.Checked = true;
+      this.hitachiRevision = 32;
+      this.hitachiRevisionText = '0032/0040';
+    } else if (hitRev === '36') {
+      this.hitachiRev36RadioButton.Checked = true;
+      this.hitachiRevision = 36;
+      this.hitachiRevisionText = '0036';
+    } else if (hitRev === '47') {
+      this.hitachiRev47RadioButton.Checked = true;
+      this.hitachiRevision = 47;
+      this.hitachiRevisionText = '0046/0047';
+    } else if (hitRev === '59') {
+      this.hitachiRev59RadioButton.Checked = true;
+      this.hitachiRevision = 59;
+      this.hitachiRevisionText = '0058/0059';
+    } else if (hitRev === '79') {
+      this.hitachiRev79RadioButton.Checked = true;
+      this.hitachiRevision = 79;
+      this.hitachiRevisionText = '0078/0079';
+    }
+    if (hitAPi === '1') this.useWinApiRadioButton.Checked = true;
+    else this.usePortIoRadioButton.Checked = true;
+    if (hitTran === '0') {
+      this.classicTransferRadioButton.Checked = true;
+      this.hitachiTransferMethod = 0;
+      this.hitachiTransferMethodText = 'Classic Ram Peek';
+    } else if (hitTran === '1') {
+      this.ramUploadTransferRadioButton.Checked = true;
+      this.hitachiTransferMethod = 1;
+      this.hitachiTransferMethodText = 'Ram Upload';
+    } else if (hitTran === '2') {
+      this.modeSelectTransferRadioButton.Checked = true;
+      this.hitachiTransferMethod = 2;
+      this.hitachiTransferMethodText = 'Mode Select';
+    } else if (hitTran === '3') {
+      this.ramPokeTransferRadioButton.Checked = true;
+      this.hitachiTransferMethod = 3;
+      this.hitachiTransferMethodText = 'Ram Poke';
+    }
+    this.UpdateTransferMethodOptions();
+    this.logTextBox.AppendText(sessionHeader(new Date()));
+    // Dropped: "This is a 32 bit process running on ..." (a browser doesn't say), the port I/O driver
+    // (InstallPortioDriver), and the PCI scan behind the I/O port list.
+    // Phase 2: the X360USB PRO and Bad Ass detection, and the I/O port list (EnumerateIoPorts).
+    if (doCom === '1') {
+      // EnumerateComPorts finds none: a browser has no COM ports (decision 5).
+      this.logTextBox.AppendText('Found 0 Com Ports.' + '\r\n');
+    }
+    // Phase 3: AllocateSlotBuffers.
+    // JungleFlasherWeb change (the user's decision of 2026-12-12, docs/PLAN.md decision 9): a browser has no
+    // command-line arguments, and the Welcome splash the original shows then is dropped.
+    if (this.hasBackupFolder) {
+      this.currentJobName = '';
+      this.workingFolderPath = this.backupFolderPath;
+      this.workingFolder = this.backupFolder;
+      const project = new ProjectName();
+      const result = await project.ShowDialog(this);
+      // The click on OK or Cancel lets the browser ask for the folder again after a restart.
+      const writable = await this.#canWriteBackupFolder();
+      if (!writable) this.workingFolder = null;
+      if (result === DialogResult.OK) {
+        this.currentJobName = project.jobNameTextBox.Text;
+        this.workingFolderPath = this.backupFolderPath + this.currentJobName;
+        if (writable) {
+          if (project.jobNameTextBox.Text !== '') {
+            if (await this.#jobFolderExists(this.currentJobName)) {
+              await MessageBox.Show(
+                `The folder ${this.workingFolderPath} already exists!`,
+                'Enter Job Name',
+                MessageBoxButtons.OK,
+              );
+              this.logTextBox.AppendText(`Working folder '${this.workingFolderPath}' re-opened.` + '\r\n');
+            } else {
+              await this.#createJobFolder(this.currentJobName);
+              this.logTextBox.AppendText(`Working folder '${this.workingFolderPath}' created.` + '\r\n');
+            }
+          }
+          await this.#setCurrentDirectory(this.currentJobName);
+        }
+      }
+    }
+    if (hitAPi === '1') this.useWinApiRadioButton.Checked = true;
+    else this.usePortIoRadioButton.Checked = true;
+    if (!this.usePortIoRadioButton.Enabled) this.useWinApiRadioButton.Checked = true;
+    if (permPortIO === '1') {
+      this.usePortIoRadioButton.Checked = true;
+      this.usePortIoRadioButton.Enabled = true;
+    }
+    if (this.usbOnlySetting === '1') {
+      this.usePortIoRadioButton.Enabled = true;
+      this.useWinApiRadioButton.Checked = true;
+    }
+    if (hackerMode === '1') this.isHackerMode = true;
+    else this.isHackerMode = false;
+    if (noKeepDB === '1') {
+      this.isKeyDbDisabled = true;
+      this.sourceUpdateKeyDbMenuItem.Visible = false;
+      this.sourceOpenKeyDbMenuItem.Visible = false;
+    }
+    // Dropped: the smaller window for 600-line screens.
+    this.isFormReady = true;
+    if (delay32 === '0') this.dvdKey32NoDelayMenuItem.Enabled = false;
+    else if (delay32 === '5') this.dvdKey32Delay5MenuItem.Enabled = false;
+    else if (delay32 === '10') this.dvdKey32Delay10MenuItem.Enabled = false;
+    else if (delay32 === '15') this.dvdKey32Delay15MenuItem.Enabled = false;
+    else if (delay32 === '20') this.dvdKey32Delay20MenuItem.Enabled = false;
+    this.slim2CommandsRadioButton.Visible = true;
+    this.Cursor = Cursors.Arrow;
+
+    this.disableWhatABrowserCantDo();
+    await this.sessionLog.start(this.hasBackupFolder ? this.workingFolder : null, this.logTextBox.Text);
+  }
+
+  /**
+   * Not in the original: the controls for what a browser can't do stay where they are, disabled, with
+   * a tool tip saying why (docs/PLAN.md, decision 5). Port I/O is always the Hitachi tab's transfer.
+   */
+  disableWhatABrowserCantDo(): void {
+    const disable = (tip: string, ...controls: Control[]): void => {
+      for (const c of controls) {
+        c.Enabled = false;
+        this.mainToolTip.SetToolTip(c, tip);
+      }
+    };
+    this.keyUsbOnlyCheckBox.Checked = true;
+    this.mtkUsbOnlyCheckBox.Checked = true;
+    disable(USB_ONLY, this.keyUsbOnlyCheckBox, this.mtkUsbOnlyCheckBox);
+    disable(
+      NO_PC_PORTS,
+      this.keyViaPortsOnlyCheckBox,
+      this.mtkViaPortsOnlyCheckBox,
+      this.keyNonIdePortsCheckBox,
+      this.mtkNonIdePortsCheckBox,
+    );
+    this.usePortIoRadioButton.Enabled = true;
+    this.usePortIoRadioButton.Checked = true;
+    disable(NO_WIN_API, this.useWinApiRadioButton);
+    disable(
+      NO_DRIVE_LETTERS,
+      this.driveLetterComboBox,
+      this.refreshDriveLettersButton,
+      this.queryDriveButton,
+      this.scanHardwareButton,
+      this.usModeBButton,
+    );
+    disable(
+      NO_COM_PORTS,
+      this.comPortComboBox,
+      this.refreshComPortsButton,
+      this.kitFunctionsCheckBox,
+      this.ck3iGroupBox,
+    );
+    this.UpdateTransferMethodOptions();
+  }
+
+  // SaveSettingsAndSessionLog
+  async SaveSettingsAndSessionLog(): Promise<void> {
+    const key = Registry.CurrentUser.CreateSubKey('JungleFlasher');
+    // Dropped: Left and Top (the window's place, decision 8).
+    if (this.advancedViewCheckBox.CheckState === CheckState.Checked) key.SetValue('AdvView', '1');
+    else key.SetValue('AdvView', '0');
+    if (this.keyNonIdePortsCheckBox.CheckState === CheckState.Checked) key.SetValue('ScsiPorts', '1');
+    else key.SetValue('ScsiPorts', '0');
+    if (this.keyViaPortsOnlyCheckBox.CheckState === CheckState.Checked) key.SetValue('ViaPortsOnly', '1');
+    else key.SetValue('ViaPortsOnly', '0');
+    if (this.dummyBinOnlyCheckBox.CheckState === CheckState.Checked) key.SetValue('OnlyDummy', '1');
+    else key.SetValue('OnlyDummy', '0');
+    if (this.kitFunctionsCheckBox.CheckState === CheckState.Checked) key.SetValue('Xswitch', '1');
+    else key.SetValue('Xswitch', '0');
+    if (this.keyUsbOnlyCheckBox.CheckState === CheckState.Checked) key.SetValue('DoUSBOnly', '1');
+    else key.SetValue('DoUSBOnly', '0');
+    if (this.hitachiRev32RadioButton.Checked) key.SetValue('HitRev', '32');
+    else if (this.hitachiRev36RadioButton.Checked) key.SetValue('HitRev', '36');
+    else if (this.hitachiRev47RadioButton.Checked) key.SetValue('HitRev', '47');
+    else if (this.hitachiRev59RadioButton.Checked) key.SetValue('HitRev', '59');
+    else if (this.hitachiRev79RadioButton.Checked) key.SetValue('HitRev', '79');
+    if (this.useWinApiRadioButton.Checked) key.SetValue('HitAPi', '1');
+    else key.SetValue('HitAPi', '0');
+    if (this.classicTransferRadioButton.Checked) key.SetValue('HitTran', '0');
+    else if (this.modeSelectTransferRadioButton.Checked) key.SetValue('HitTran', '2');
+    else if (this.ramUploadTransferRadioButton.Checked) key.SetValue('HitTran', '1');
+    else if (this.ramPokeTransferRadioButton.Checked) key.SetValue('HitTran', '3');
+    key.SetValue('ioport', String(this.ioPortComboBox.SelectedIndex));
+    key.SetValue('COMPort', String(this.comPortComboBox.SelectedIndex));
+    key.Close();
+    // Dropped: the CK3 kits (COM ports, decision 5).
+    // The session log is in jf.log already (SessionLogFile); without a working folder the original asked
+    // for a file with a SaveFileDialog, which a closing page can't show.
+    await this.sessionLog.flush();
+  }
+
+  // Form1_Closing
+  Form1_Closing(): void {
+    // Dropped: the Xtractor switch's COM port and the port I/O driver.
+    // Phase 2: command 01 to the X360USB PRO and closing it.
+  }
+
+  // Form1_Closed
+  Form1_Closed(): void {
+    this.isFormReady = false;
+    void this.SaveSettingsAndSessionLog();
+  }
+
+  // -------------------------------------------------------------------------------------------------
+  // The working folder: the browser's folder handles behind JungleFlasher's paths
+
+  async #canWriteBackupFolder(): Promise<boolean> {
+    if (this.backupFolder && (await canWrite(this.backupFolder))) return true;
+    this.logTextBox.AppendText(`Working folder '${this.backupFolderPath}' can't be opened.` + '\r\n');
+    return false;
+  }
+
+  /** Directory::Exists(backupFolderPath + name). */
+  async #jobFolderExists(name: string): Promise<boolean> {
+    return name === '' || (this.backupFolder !== null && (await folderExists(this.backupFolder, name)));
+  }
+
+  /** Directory::CreateDirectory(backupFolderPath + name). */
+  async #createJobFolder(name: string): Promise<void> {
+    if (this.backupFolder && name !== '') await createFolder(this.backupFolder, name);
+  }
+
+  /** Directory::SetCurrentDirectory(backupFolderPath + name): where the job's files go. */
+  async #setCurrentDirectory(name: string): Promise<void> {
+    if (!this.backupFolder) return;
+    this.workingFolder = name === '' ? this.backupFolder : await createFolder(this.backupFolder, name);
+  }
+
+  // -------------------------------------------------------------------------------------------------
+  // Views, links, the log
+
+  // advancedViewCheckBox_CheckedChanged
+  advancedViewCheckBox_CheckedChanged(): void {
+    if (this.advancedViewCheckBox.CheckState === CheckState.Unchecked) {
+      this.sourceTabControl.Visible = true;
+      this.targetTabControl.Visible = true;
+      this.advSourceTabControl.Visible = false;
+      this.advTargetTabControl.Visible = false;
+    } else {
+      this.sourceTabControl.Visible = false;
+      this.targetTabControl.Visible = false;
+      this.advSourceTabControl.Visible = true;
+      this.advTargetTabControl.Visible = true;
+    }
+  }
+
+  // UpdateTransferMethodOptions
+  UpdateTransferMethodOptions(): void {
+    if (this.hitachiRev79RadioButton.Checked) {
+      this.classicTransferRadioButton.Enabled = false;
+      this.ramUploadTransferRadioButton.Checked = true;
+      this.modeSelectTransferRadioButton.Enabled = false;
+      this.ramPokeTransferRadioButton.Enabled = false;
+    } else if (!this.hitachiRev79RadioButton.Checked && this.useWinApiRadioButton.Checked) {
+      if (this.dumpDriveRadioButton.Checked) {
+        this.classicTransferRadioButton.Enabled = true;
+        if (!this.ramUploadTransferRadioButton.Checked) this.classicTransferRadioButton.Checked = true;
+        this.modeSelectTransferRadioButton.Enabled = true;
+        if (this.freeFlashRadioButton.Enabled) this.ramPokeTransferRadioButton.Enabled = true;
+      } else {
+        this.classicTransferRadioButton.Enabled = false;
+        this.ramUploadTransferRadioButton.Checked = true;
+        this.modeSelectTransferRadioButton.Enabled = true;
+        if (this.freeFlashRadioButton.Enabled) this.ramPokeTransferRadioButton.Enabled = true;
+      }
+    } else if (!this.hitachiRev79RadioButton.Checked && this.usePortIoRadioButton.Checked) {
+      if (this.dumpDriveRadioButton.Checked) {
+        this.classicTransferRadioButton.Enabled = true;
+        this.ramUploadTransferRadioButton.Checked = true;
+        this.modeSelectTransferRadioButton.Enabled = false;
+        this.ramPokeTransferRadioButton.Enabled = false;
+      } else {
+        this.classicTransferRadioButton.Enabled = false;
+        this.ramUploadTransferRadioButton.Checked = true;
+        this.modeSelectTransferRadioButton.Enabled = false;
+        this.ramPokeTransferRadioButton.Enabled = false;
+      }
+    }
+  }
+
+  // mainTabControl_SelectedIndexChanged
+  mainTabControl_SelectedIndexChanged(): void {
+    // Dropped: the Xtractor switch's COM port, and releasing the X360USB PRO to Windows for the Hitachi
+    // tab's WinAPI mode, which the web version doesn't have (decision 5).
+  }
+
+  /** Process::Start(url) for the link labels; a failure shows as the original showed it. */
+  #openLink(url: string): void {
+    try {
+      window.open(url, '_blank', 'noopener');
+    } catch (error) {
+      void MessageBox.Show(
+        error instanceof Error ? error.message : String(error),
+        this.Text,
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Hand,
+      );
+    }
+  }
+
+  // userGuideLinkLabel_LinkClicked
+  userGuideLinkLabel_LinkClicked(): void {
+    this.userGuideLinkLabel.LinkVisited = true;
+    this.#openLink('https://consolemods.org/wiki/Xbox_360:Drive_Flashing');
+  }
+
+  // activateIsoLinkLabel_LinkClicked
+  activateIsoLinkLabel_LinkClicked(): void {
+    this.activateIsoLinkLabel.LinkVisited = true;
+    this.#openLink('https://consolemods.org/wiki/Xbox_360:Drive_Flashing');
+  }
+
+  // unlock79CdLinkLabel_LinkClicked
+  unlock79CdLinkLabel_LinkClicked(): void {
+    this.unlock79CdLinkLabel.LinkVisited = true;
+    this.#openLink('https://consolemods.org/wiki/Xbox_360:Drive_Flashing');
+  }
+
+  // logTextBox_DoubleClick
+  logTextBox_DoubleClick(): void {
+    // Notepad, titled and filled with the log: here a window of the app's own.
+    openTextWindow(`JungleFlasherEx log - ${this.currentJobName}`, this.logTextBox.Text);
+  }
+
+  // -------------------------------------------------------------------------------------------------
+  // Shortcuts
+
+  // Form1_KeyDown
+  async Form1_KeyDown(_sender: unknown, e: KeyEventArgs): Promise<void> {
+    const ctrl = e.Modifiers === Keys.Control;
+    // Ctrl+F1, Ctrl+F2: the Explorer verbs for .bin files (RegisterBinFileVerbs): dropped (decision 8).
+    // Ctrl+F3: phase 4 (the MTK Flash 32 tab and SendBasicVendorIntro).
+    // Ctrl+F4 closes the browser's tab before the page sees it: OpenLtPlusFirmwareFile is on the
+    // Target menu's "Load LT-Plus" as well.
+    if (ctrl && e.KeyCode === Keys.F5) await this.#setWorkingFolder();
+    if (ctrl && e.KeyCode === Keys.F6) {
+      if (this.intelChipsetCheckBox.CheckState === CheckState.Unchecked) {
+        this.intelChipsetCheckBox.CheckState = CheckState.Checked;
+      } else this.intelChipsetCheckBox.CheckState = CheckState.Unchecked;
+    }
+    if (ctrl && e.KeyCode === Keys.F7) await this.#newSession();
+    if (ctrl && e.KeyCode === Keys.F8) {
+      this.freeFlashRadioButton.Enabled = true;
+      if (this.modeSelectTransferRadioButton.Enabled) this.ramPokeTransferRadioButton.Enabled = true;
+      else this.ramPokeTransferRadioButton.Enabled = false;
+    }
+    // Ctrl+F9: LastPciBus, the PCI scan: dropped. Ctrl+F10: phase 7 (AddSourceKeyToDatabase).
+    // Ctrl+F12: phase 7 (ShowKeyDatabaseInNotepad). Ctrl+Shift+F1, Ctrl+Shift+F10: phase 5 (Samsung).
+    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 3 (SendBlankSlimPassword, LockSlimSpiStatus).
+    if (e.Shift && e.Control && e.KeyCode === Keys.F12) this.usePortIoRadioButton.Enabled = true;
+  }
+
+  /** Ctrl+F5: the working folder ("Backup Dir") and a job in it. */
+  async #setWorkingFolder(): Promise<void> {
+    const folder = new WorkingFolder();
+    if (this.hasBackupFolder) {
+      folder.folderPathTextBox.Text = this.backupFolderPath;
+      folder.selectedFolder = this.backupFolder;
+    }
+    if ((await folder.ShowDialog(this)) !== DialogResult.OK) return;
+    this.backupFolderPath = folder.folderPathTextBox.Text;
+    if (folder.folderPathTextBox.Text !== '' && folder.selectedFolder) {
+      this.logTextBox.AppendText(`Backup Dir set as '${this.backupFolderPath}` + '\r\n');
+      const key = Registry.CurrentUser.CreateSubKey('JungleFlasher');
+      key.SetValue('BackupFolder', this.backupFolderPath);
+      this.hasBackupFolder = true;
+      key.Close();
+      this.backupFolder = folder.selectedFolder;
+      await saveFolder('BackupFolder', this.backupFolder);
+      const project = new ProjectName();
+      if ((await project.ShowDialog(this)) === DialogResult.OK) {
+        this.workingFolderPath = this.backupFolderPath + project.jobNameTextBox.Text;
+        this.currentJobName = project.jobNameTextBox.Text;
+        if (project.jobNameTextBox.Text === '') return;
+        if (!(await this.#canWriteBackupFolder())) return;
+        if (await this.#jobFolderExists(this.currentJobName)) {
+          await MessageBox.Show(
+            `The folder ${this.workingFolderPath} already exists!`,
+            'Enter Job Name',
+            MessageBoxButtons.OK,
+          );
+          this.logTextBox.AppendText(`Working folder '${this.workingFolderPath}' re-opened.` + '\r\n');
+        } else {
+          await this.#createJobFolder(this.currentJobName);
+          this.logTextBox.AppendText(`Working folder '${this.workingFolderPath}' created.` + '\r\n');
+        }
+        await this.#setCurrentDirectory(this.currentJobName);
+        await this.sessionLog.move(this.workingFolder, this.logTextBox.Text);
+      }
+    } else {
+      this.logTextBox.AppendText('Removing Backup Dir from Registry' + '\r\n');
+      const key = Registry.CurrentUser.CreateSubKey('JungleFlasher');
+      key.DeleteValue('BackupFolder');
+      this.hasBackupFolder = false;
+      key.Close();
+      this.backupFolder = null;
+      await saveFolder('BackupFolder', null);
+      // At the end of the session the original would no longer write jf.log in the old folder.
+      await this.sessionLog.move(null, this.logTextBox.Text);
+    }
+  }
+
+  /** Ctrl+F7: a new session, in a new job folder. */
+  async #newSession(): Promise<void> {
+    // Phase 3: clearing the source and target slots (ClearSourceFirmwareInfo, ClearTargetFields).
+    // Phase 2: ApplySelectedPort.
+    this.driveKeyLabel.Text = '';
+    this.driveKeyStatusLabel.Text = '';
+    if (!this.hasBackupFolder) return;
+    // The session's log stays in jf.log; the new session starts a new part.
+    await this.sessionLog.end();
+    this.logTextBox.Clear();
+    this.logTextBox.AppendText(sessionHeader(new Date()));
+    const project = new ProjectName();
+    if ((await project.ShowDialog(this)) === DialogResult.OK) {
+      this.workingFolderPath = this.backupFolderPath + project.jobNameTextBox.Text;
+      this.currentJobName = project.jobNameTextBox.Text;
+      if (project.jobNameTextBox.Text !== '' && (await this.#canWriteBackupFolder())) {
+        if (await this.#jobFolderExists(this.currentJobName)) {
+          await MessageBox.Show(
+            `The folder ${this.workingFolderPath} already exists!`,
+            'Enter Job Name',
+            MessageBoxButtons.OK,
+          );
+          this.logTextBox.AppendText(`Working folder '${this.workingFolderPath}' re-opened.` + '\r\n');
+        } else {
+          await this.#createJobFolder(this.currentJobName);
+          this.logTextBox.AppendText(`Working folder '${this.workingFolderPath}' created.` + '\r\n');
+        }
+        await this.#setCurrentDirectory(this.currentJobName);
+      }
+    }
+    await this.sessionLog.start(this.workingFolder, this.logTextBox.Text);
+  }
+
+  // -------------------------------------------------------------------------------------------------
+  // Opening firmware files (phase 1 picks and reads them; LoadFirmwareFile's parsing is phase 3)
+
+  // OpenSource_Click
+  async OpenSource_Click(): Promise<void> {
+    await this.OpenSourceFirmwareFile(0);
+  }
+
+  // sourceLoadFirmwareMenuItem_Click
+  async sourceLoadFirmwareMenuItem_Click(): Promise<void> {
+    await this.OpenSourceFirmwareFile(0);
+  }
+
+  // OpenSourceFirmwareFile
+  async OpenSourceFirmwareFile(slot: number): Promise<void> {
+    // Phase 3: ClearSourceFirmwareInfo.
+    const opened = await openFileDialog(
+      'Firmware file (*.bin)|*.bin|All Files (*.*)|*.*',
+      this.hasBackupFolder ? this.workingFolder : null,
+    );
+    if (opened) await this.LoadFirmwareFile(opened.file, slot);
+  }
+
+  // OpeniXtreme_Click
+  async OpeniXtreme_Click(): Promise<void> {
+    await this.OpenTargetFirmwareFile();
+  }
+
+  // targetLoadFirmwareMenuItem_Click
+  async targetLoadFirmwareMenuItem_Click(): Promise<void> {
+    await this.OpenTargetFirmwareFile();
+  }
+
+  // OpenTargetFirmwareFile
+  async OpenTargetFirmwareFile(): Promise<void> {
+    const opened = await openFileDialog(
+      'Firmware file (*.bin)|*.bin|All Files (*.*)|*.*',
+      this.hasBackupFolder ? this.workingFolder : null,
+    );
+    if (opened) await this.LoadFirmwareFile(opened.file, 1);
+  }
+
+  // targetLoadIXtremeMenuItem_Click
+  async targetLoadIXtremeMenuItem_Click(): Promise<void> {
+    await this.OpenLtPlusFirmwareFile();
+  }
+
+  // OpenLtPlusFirmwareFile
+  async OpenLtPlusFirmwareFile(): Promise<void> {
+    // The original starts in the "firmware" folder next to JungleFlasher.exe; here the user's firmware
+    // folder is in the working folder (decision 7), where the picker starts.
+    const opened = await openFileDialog(
+      'LTPlus files |LTPlus-*.bin;LT-*.bin|All Files (*.*)|*.*',
+      this.workingFolder,
+    );
+    if (opened) await this.LoadFirmwareFile(opened.file, 1);
+  }
+
+  // sourceSerialTabPage_DragEnter (the Source pages' DragEnter)
+  sourceSerialTabPage_DragEnter(_sender: unknown, e: DragEventArgs): void {
+    if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.All;
+    else e.Effect = DragDropEffects.None;
+    const files = e.Data.GetData(DataFormats.FileDrop);
+    // While dragging, the browser lists no files (it shows them on the drop): only a count above one is known.
+    if (Array.isArray(files) && files.length > 1) e.Effect = DragDropEffects.None;
+  }
+
+  // sourceSerialTabPage_DragDrop (the Source pages' DragDrop)
+  async sourceSerialTabPage_DragDrop(_sender: unknown, e: DragEventArgs): Promise<void> {
+    // Phase 3: ClearSourceFirmwareInfo.
+    const files = e.Data.GetData(DataFormats.FileDrop);
+    const file = Array.isArray(files) ? files[0] : undefined;
+    if (file) await this.LoadFirmwareFile(file, 0);
+  }
+
+  // targetSerialTabPage_DragEnter (the Target pages' DragEnter)
+  targetSerialTabPage_DragEnter(sender: unknown, e: DragEventArgs): void {
+    this.sourceSerialTabPage_DragEnter(sender, e);
+  }
+
+  // targetSerialTabPage_DragDrop (the Target pages' DragDrop)
+  async targetSerialTabPage_DragDrop(_sender: unknown, e: DragEventArgs): Promise<void> {
+    const files = e.Data.GetData(DataFormats.FileDrop);
+    const file = Array.isArray(files) ? files[0] : undefined;
+    if (file) await this.LoadFirmwareFile(file, 1);
+  }
+
+  /** The last file read for each slot (phase 3 parses it). */
+  readonly loadedFiles = new Map<number, { name: string; bytes: Uint8Array }>();
+
+  // LoadFirmwareFile: phase 1 reads the file; phase 3 ports the rest (identifying and parsing it).
+  async LoadFirmwareFile(file: File, slot: number): Promise<void> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    this.loadedFiles.set(slot, { name: file.name, bytes });
+    console.info(
+      `JungleFlasherWeb: read ${file.name} (${bytes.length} bytes) for slot ${slot}; LoadFirmwareFile is phase 3.`,
+    );
+  }
+}

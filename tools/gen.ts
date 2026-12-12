@@ -46,6 +46,9 @@ for (const file of readdirSync(srcDir)
   const text = windows1252.decode(readFileSync(join(srcDir, file)));
   if (!/\bvoid InitializeComponent\(void\)/.test(text)) continue;
   const name = file.slice(0, -2);
+  // Welcome is not generated: JungleFlasherWeb has no Welcome splash (the user's decision of 2026-12-12,
+  // docs/PLAN.md decision 9).
+  if (name === 'Welcome') continue;
   const sourceFile = `src/JungleFlasher/${file}`;
   const design = parseForm(name, text, sourceFile);
 

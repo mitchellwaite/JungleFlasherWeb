@@ -14,7 +14,7 @@ commit `4f52a63`.
 | Phase | What | State |
 |---|---|---|
 | 0 | Scaffold, generators | done (2026-12-12) |
-| 1 | The UI: every form, static, plus the behaviour that needs no drive | not started |
+| 1 | The UI: every form, static, plus the behaviour that needs no drive | done but the fidelity check (2026-12-12) |
 | 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | not started |
 | 3 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | not started |
 | 4 | BenQ VAD6038: unlock, dump, spoof, write | not started |
@@ -45,7 +45,7 @@ These are my choices; each can be changed before the phase that depends on it st
    fidelity screenshots should come from the XP VM with Luna on.
    Font: Microsoft Sans Serif 8.25 pt (11 px), as WinForms' default, with Tahoma and Arial as fallbacks.
 4. **The window is drawn as a window**: a 682 x 576 client area with a title bar, centred in the page, so
-   the ten dialogs can open over it as modal windows the way they do on the desktop.
+   the nine dialogs can open over it as modal windows the way they do on the desktop.
 5. **Features a browser can't have stay visible and disabled**, with a tooltip saying why: the PC
    port options (Via Ports Only, Non-IDE Ports; USB Only is always on), WinAPI mode (the Hitachi tab's
    Use WinAPI radio button: Use Port I/O is always selected) and the Hitachi tab's drive-letter tools
@@ -74,6 +74,11 @@ These are my choices; each can be changed before the phase that depends on it st
 8. **Dropped, with nothing in their place**: the port I/O kernel driver and PCI scan, the single-instance
    mutex and its `EasyToFind*` hand-off boxes, Explorer verbs (`RegisterBinFileVerbs`), Notepad (the key
    database opens in the app's own text view), window position in the registry.
+9. **No Welcome splash** (the user's decision, 2026-12-12). The original shows its Welcome form (a title,
+   a support link and the logo, closing itself after 4 s) at startup when there are no command-line
+   arguments, which a browser never has. JungleFlasherWeb neither generates nor ports the form, its
+   images or its timer (the only Timer in the original), and `Form1_Load` goes straight to the job
+   folder.
 
 ## Architecture
 
@@ -162,16 +167,16 @@ Done (2026-12-12). What was built:
   Form1's empty 682 x 576 window with its icon. The caption is `JungleFlasherWeb 0.1.0`
   (`src/app/title.ts`), pending open question 1.
 - Tests (35): the parser and the `.resx` reader on samples, and the committed designs (references
-  resolve, the eleven forms, Form1's window and tabs, component types). `npm test`, `npm run
+  resolve, the ten forms, Form1's window and tabs, component types). `npm test`, `npm run
   typecheck`, `npm run lint`, `npm run format:check` and `npm run gen:check` pass; `npm run build`
   builds.
 
 ## Phase 1: the UI
 
-1. **The forms runtime** (`src/forms`): the 17 component types the eleven forms use (Label 164,
-   Button 74, MenuItem 54, TextBox 43, GroupBox 27, RadioButton 21, TabPage 14, PictureBox 13,
-   CheckBox 13, ContextMenu 8, ComboBox 6, ToolTip 5, TabControl 5, LinkLabel 4, ListBox 2, DataGrid 1
-   with its DataSet/DataTable columns, Timer 1),
+1. **The forms runtime** (`src/forms`): the 16 component types the ten forms use (Label 163,
+   Button 74, MenuItem 54, TextBox 43, GroupBox 26, RadioButton 21, TabPage 14, PictureBox 12,
+   CheckBox 13, ContextMenu 8, ComboBox 6, ToolTip 5, TabControl 5, LinkLabel 3, ListBox 2, DataGrid 1
+   with its DataSet/DataTable columns),
    each a DOM element positioned in its parent's client area, with the WinForms properties and events
    JungleFlasher uses (`Click`, `CheckedChanged`, `SelectedIndexChanged`, `TextChanged`, `DoubleClick`,
    `KeyDown`, `KeyPress`, `DragEnter`/`DragDrop`, `LinkClicked`, `MouseDown`), radio groups by container,
@@ -182,12 +187,11 @@ Done (2026-12-12). What was built:
    GDR3120), the Source/Target tab controls and their advanced versions (Source, Inquiry, Identify, Drive
    Serial; switched by Advanced View), the log, the seven context menus, the tooltips, the pictures
    (X360USB found/missing, verified/not found).
-3. **The ten dialogs**, generated: Welcome (380 x 128), Set Working Folder (386 x 94), Enter Job Name
+3. **The nine dialogs**, generated: Set Working Folder (386 x 94), Enter Job Name
    (242 x 88), Job History (298 x 216), Manual Spoof / `FreeKey` (498 x 352), Update Serial Info /
    `FixSerial` (418 x 240), Key DataBase Viewer (554 x 520), Load DVDKey Extracts / `DumpFile`
    (506 x 240), Load RGH Exports / `KeyCR` (504 x 166), Barcode Search (322 x 184).
-4. **Behaviour that needs no drive**: `Form1_Load` and `SaveSettingsAndSessionLog` (settings), Welcome
-   on first run, the working folder and job name, `advancedViewCheckBox_CheckedChanged`, opening and
+4. **Behaviour that needs no drive**: `Form1_Load` and `SaveSettingsAndSessionLog` (settings), the working folder and job name, `advancedViewCheckBox_CheckedChanged`, opening and
    dropping files into Source and Target (the file reading only; parsing is phase 3), the log's double
    click, `Form1_KeyDown`'s shortcuts, the link labels (to the ConsoleMods guide), disabling what a
    browser can't do (decision 5), the browser API check at startup.
@@ -197,6 +201,76 @@ Done (2026-12-12). What was built:
 
 Done when: every tab, sub-tab, menu and dialog of the original is there, in place, with its texts;
 settings survive a reload; the screenshots match apart from the theme's rendering.
+
+**Status (2026-12-12): done except step 5.** What was built:
+
+- `src/forms`, the runtime. `Control` (control.ts) has WinForms' semantics:
+  - Enabled and Visible read through the parents.
+  - Font, BackColor and ForeColor are ambient.
+  - Changed events fire whenever a value changes, whoever changes it.
+  - Z-order follows `Controls.Add` order, and DOM order follows TabIndex, so the browser's Tab key
+    keeps WinForms' tab order.
+  - Every control is an opaque rectangle in its BackColor, so it hides the siblings under it: the
+    Target tab control hides the advanced one, as in Windows.
+- The controls:
+  - buttons.ts: Button, CheckBox and RadioButton. Radio buttons are grouped by container, and
+    CheckedChanged events come in .NET's order.
+  - text.ts: Label, LinkLabel and TextBox. A multiline box's Text ends its lines in "\r\n".
+  - containers.ts: GroupBox, PictureBox, TabControl and TabPage.
+  - lists.ts: ListBox and ComboBox.
+  - menus.ts: ContextMenu and MenuItem, drawn as XP's flat menus. A right-click goes up to the nearest
+    control with a menu, as WM_CONTEXTMENU does.
+  - components.ts: ToolTip.
+  - data.ts: DataGrid, drawn only; its behaviour is phase 7's.
+- The rest of the runtime:
+  - form.ts: the window and modal dialogs (`<dialog>`), with AcceptButton, CancelButton, KeyPreview,
+    Enter and Leave, and drops going to the nearest control with AllowDrop.
+  - messagebox.ts: `await MessageBox.Show(...)` in XP's layout, with icons drawn for this app.
+  - build.ts: builds a form from its design. `class Form1 extends FormOf(design)` gives a typed field
+    per component and hooks events to methods by name; a handler not yet ported logs "not ported yet".
+  - theme.css: Luna. FlatStyle Standard controls are drawn classic, as .NET 1.1 drew them.
+- `src/app/form1.ts`:
+  - Form1_Load: the settings, the session header and the job folder.
+  - SaveSettingsAndSessionLog, and Form1_Closing and Form1_Closed on `pagehide`.
+  - advancedViewCheckBox_CheckedChanged and UpdateTransferMethodOptions.
+  - Form1_KeyDown: Ctrl+F5 (working folder), Ctrl+F6, Ctrl+F7 (new session), Ctrl+F8 and
+    Ctrl+Shift+F12.
+  - The three link labels, and logTextBox_DoubleClick (the log in a window of its own, in place of
+    Notepad).
+  - Opening and dropping files into Source and Target. Files are read; LoadFirmwareFile's parsing is
+    phase 3.
+  - `disableWhatABrowserCantDo` (decision 5), with tooltips.
+- `src/dialogs`: all nine. WorkingFolder (the folder picker) and ProjectName work; the other seven
+  are drawn, and their behaviour is phase 7's. `?dialog=FreeKey` (any form name) opens one over the
+  main window, for checking how it looks.
+- `src/storage`:
+  - registry.ts: HKCU\JungleFlasher in localStorage. Value names are case-insensitive as in the
+    registry (the original reads IOPort and writes ioport).
+  - folders.ts: the working folder's handle in IndexedDB, job folders, jf.log and Windows-1252 text.
+- A startup check names what the browser lacks (WebUSB, File System Access, IndexedDB).
+- Tests (68), using happy-dom for the DOM:
+  - the runtime's semantics;
+  - all ten forms, built from their designs;
+  - Form1's views, settings and browser limits;
+  - the registry, and the log's date format and encoding.
+
+Differences from the original, all forced by the browser (the one chosen difference, no Welcome
+splash, is decision 9):
+
+- The session log is written to jf.log as the session goes, with the same bytes the original appends
+  at the end, because a page can't write files as it closes. Without a working folder the original
+  asked on exit where to save the log (SaveFileDialog); a closing page can't, so the log isn't kept.
+- The working folder is a folder handle the browser keeps, and paths show as folder names
+  (`JF\job1`). After a restart, the browser asks for permission again when the job name dialog's OK or
+  Cancel is clicked. Set Working Folder's path box is read-only, because a typed path can't be opened;
+  Delete clears it.
+- Ctrl+F4 closes the browser tab before the page sees it, but Load LT-Plus is also on the Target menu.
+- The log header names the running program (`APP_TITLE`), as the caption does.
+- Not ported, because a browser has no such things: the "This is a 32 bit process running on ..." and
+  port I/O driver log lines, the CPU and screen checks, and the window's position.
+
+Left: **step 5, the fidelity check**. It needs JungleFlasher running in the XP VM, with the user's
+go-ahead, to take screenshots of each tab and dialog.
 
 ## Phase 2: the X360USB PRO, the ATA layer, drive detection
 
@@ -693,7 +767,8 @@ save or flash the wrong data, or hang.
 ## Open questions
 
 1. **Window caption.** The original's is "JungleFlasherEx 0.1.97 Beta". Mine would be "JungleFlasherWeb"
-   with its own version; every other text stays as it is.
+   with its own version, also in the log's session header (the places where the
+   original names itself with its version); every other text stays as it is.
 2. **Repository visibility.** JungleFlasherDecomp is private. This repository will hold the texts, images
    and data tables generated from it; if it stays private, nothing changes, but decide before adding a
    remote or publishing the site.

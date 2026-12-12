@@ -7,6 +7,10 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // A parameter a WinForms signature has but the code doesn't use is named _sender, _e.
+    rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
+  },
+  {
     files: ['src/**/*.ts'],
     languageOptions: { globals: globals.browser },
   },

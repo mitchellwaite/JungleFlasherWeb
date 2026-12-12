@@ -13,9 +13,13 @@ to drives only through a USB adapter that gives register-level ("PortIO mode") a
 
 ## Status
 
-Phase 0 of [docs/PLAN.md](docs/PLAN.md) is done: the project builds and shows JungleFlasher's empty main
-window, and its layouts and images are generated from the decompilation. Next comes the UI, then the
-functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, then the rest of JungleFlasher.
+Phases 0 and 1 of [docs/PLAN.md](docs/PLAN.md) are done, except for the side-by-side screenshot
+comparison with the original. The app shows JungleFlasher's window, its four tabs and nine dialogs in
+Windows XP's Luna look, with its settings, log, working folder and shortcuts. Nothing reaches a drive
+yet.
+
+Next comes the X360USB PRO over WebUSB, then the functions for flashing Lite-On drives, then BenQ,
+Samsung and Hitachi, then the rest of JungleFlasher.
 
 ## Drives
 

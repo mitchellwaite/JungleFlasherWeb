@@ -10,5 +10,4 @@ export { FreeKey } from './FreeKey';
 export { Job_history } from './Job_history';
 export { KeyCR } from './KeyCR';
 export { ProjectName } from './ProjectName';
-export { Welcome } from './Welcome';
 export { WorkingFolder } from './WorkingFolder';

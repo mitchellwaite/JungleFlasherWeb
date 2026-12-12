@@ -1,17 +1,28 @@
-/* The Windows XP Luna (blue) look (docs/PLAN.md, decision 3). WinForms' default font is Microsoft Sans
-   Serif 8.25 pt, 11 px at 96 DPI; SystemColors.Control is #ECE9D8 under Luna.
-   A fixed dialog's frame is 3 px and its caption 26 px: Form1's MinimumSize, 688 x 608 around a
-   682 x 576 client area, is exactly that. */
+/* The Windows XP Luna (blue) look (docs/PLAN.md, decision 3).
+   Controls with FlatStyle System are drawn themed, as XP drew them for the original; FlatStyle Standard
+   ones (.jf-standard) are drawn as .NET 1.1 drew them itself, in the classic 3D look.
+   WinForms' default font is Microsoft Sans Serif 8.25 pt, 11 px at 96 DPI. SystemColors.Control is
+   #ECE9D8 under Luna. A fixed dialog's frame is 3 px and its caption 26 px: Form1's MinimumSize,
+   688 x 608 around a 682 x 576 client area, is exactly that. */
 
 :root {
   --jf-font: 'Microsoft Sans Serif', Tahoma, Arial, sans-serif;
   --jf-font-size: 11px;
   --jf-control: #ece9d8;
-  --jf-control-text: #000;
-  --jf-window: #fff;
+  --jf-back: #ece9d8;
+  --jf-gray-text: #aca899;
+  --jf-highlight: #316ac5;
   --jf-desktop: #004e98;
   --jf-frame: 3px;
   --jf-caption: 26px;
+  --jf-edge: #7f9db9;
+  /* Classic 3D edges (box-shadow lists), outer then inner. */
+  --jf-raised: inset -1px -1px #716f64, inset 1px 1px #fff, inset -2px -2px #aca899, inset 2px 2px #f1efe2;
+  --jf-pressed: inset 1px 1px #716f64, inset -1px -1px #fff, inset 2px 2px #aca899, inset -2px -2px #f1efe2;
+  --jf-sunken: inset 1px 1px #aca899, inset -1px -1px #fff, inset 2px 2px #716f64, inset -2px -2px #f1efe2;
+  --jf-classic-radio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='M1.5 9A5.5 5.5 0 0 1 9 1.5' fill='none' stroke='%23aca899'/%3E%3Cpath d='M2.5 9A4.5 4.5 0 0 1 9 2.5' fill='none' stroke='%23716f64'/%3E%3Cpath d='M10.5 3A5.5 5.5 0 0 1 3 10.5' fill='none' stroke='%23fff'/%3E%3Cpath d='M9.5 3A4.5 4.5 0 0 1 3 9.5' fill='none' stroke='%23f1efe2'/%3E%3Ccircle cx='6' cy='6' r='3.6' fill='%23fff'/%3E%3C/svg%3E");
+  --jf-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 0h9L4.5 4.5z' fill='%234d6185'/%3E%3C/svg%3E");
+  --jf-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 4.5h9L4.5 0z' fill='%234d6185'/%3E%3C/svg%3E");
 }
 
 html,
@@ -24,14 +35,34 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: max-content;
   background: var(--jf-desktop);
   font-family: var(--jf-font);
   font-size: var(--jf-font-size);
-  color: var(--jf-control-text);
+  color: #000;
 }
 
-/* The frame: Luna's blue border, lit on its top and left edges. */
-.jf-window {
+/* ---------------------------------------------------------------------------------------------------
+   Controls and windows */
+
+/* Every control is an opaque rectangle painted in its BackColor, which is its parent's unless set
+   (--jf-back is set where a BackColor is), so a control hides the siblings under it, as in Windows. */
+.jf-control {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  background-color: var(--jf-back);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.jf-control[hidden],
+.jf-popup[hidden] {
+  display: none !important;
+}
+
+.jf-control.jf-window {
+  position: relative;
   display: inline-flex;
   flex-direction: column;
   padding: 0 var(--jf-frame) var(--jf-frame);
@@ -43,9 +74,17 @@ body {
     inset -2px -2px #001ea0,
     inset 2px 2px #166aee,
     inset -3px -3px #003bda,
-    inset 3px 3px #0855dd,
-    3px 4px 14px rgb(0 0 0 / 0.45);
-  user-select: none;
+    inset 3px 3px #0855dd;
+  font-family: var(--jf-font);
+  font-size: var(--jf-font-size);
+  outline: none;
+}
+
+.jf-control.jf-window.jf-borderless {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
 
 /* The caption runs across the frame's width, so it reaches out over the side borders. */
@@ -72,6 +111,12 @@ body {
   box-shadow:
     inset 1px 1px #3d95ff,
     inset -1px 0 #001ea0;
+  touch-action: none;
+}
+
+.jf-caption[hidden],
+.jf-caption-icon[hidden] {
+  display: none;
 }
 
 .jf-caption-icon {
@@ -126,16 +171,781 @@ body {
   );
 }
 
+.jf-dialog .jf-caption-close:hover {
+  filter: brightness(1.12);
+}
+
 .jf-caption-button svg {
   display: block;
 }
 
-.jf-caption-button.jf-disabled svg {
+.jf-caption-button.jf-disabled svg,
+.jf-no-close .jf-caption-close svg {
   opacity: 0.4;
 }
 
 .jf-client {
   position: relative;
   overflow: hidden;
+  background: var(--jf-back);
+}
+
+/* A modal form: the <dialog> is placed by the form; the page behind it stays as it is. */
+.jf-dialog {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  color: inherit;
+}
+
+.jf-dialog::backdrop {
+  background: transparent;
+}
+
+.jf-cursor-wait,
+.jf-cursor-wait * {
+  cursor: wait !important;
+}
+
+.jf-cursor-progress,
+.jf-cursor-progress * {
+  cursor: progress !important;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Text and alignment */
+
+.jf-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.jf-align-top {
+  align-items: flex-start;
+}
+.jf-align-middle {
+  align-items: center;
+}
+.jf-align-bottom {
+  align-items: flex-end;
+}
+.jf-align-left {
+  justify-content: flex-start;
+  text-align: left;
+}
+.jf-align-center {
+  justify-content: center;
+  text-align: center;
+}
+.jf-align-right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.jf-label {
+  display: flex;
+  overflow: hidden;
+}
+
+.jf-label > .jf-text {
+  max-width: 100%;
+}
+
+/* .NET draws a disabled label's text embossed. */
+.jf-label.jf-disabled {
+  color: var(--jf-gray-text) !important;
+  text-shadow: 1px 1px #fff;
+}
+
+.jf-link {
+  color: #00f;
+  text-decoration: underline;
+  cursor: pointer;
+  outline: none;
+}
+
+.jf-link.jf-visited {
+  color: #800080;
+}
+
+.jf-link:active {
+  color: #f00;
+}
+
+.jf-link:focus-visible {
+  outline: 1px dotted #000;
+}
+
+.jf-linklabel.jf-disabled .jf-link {
+  color: #858585;
+  text-shadow: none;
+  cursor: default;
+}
+
+.jf-measure {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: max-content;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Buttons */
+
+.jf-button-face {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 3px;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  outline: none;
+  border: 1px solid #003c74;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #fff 0%, #ecebe6 86%, #d6d0c5 100%);
+}
+
+.jf-button-face:disabled {
+  pointer-events: none;
+}
+
+.jf-button:not(.jf-disabled):hover .jf-button-face {
+  box-shadow:
+    inset -1px 1px #fff0cf,
+    inset 1px 2px #fdd889,
+    inset -2px 2px #fbc761,
+    inset 2px -2px #e5a01a;
+}
+
+.jf-button.jf-default .jf-button-face,
+.jf-button-face:focus-visible {
+  box-shadow:
+    inset -1px 1px #cee7ff,
+    inset 1px 2px #98b8ea,
+    inset -2px 2px #bcd4f6,
+    inset 1px -1px #89ade4,
+    inset 2px -2px #89ade4;
+}
+
+.jf-button-face:focus-visible > .jf-text {
+  outline: 1px dotted #000;
+  outline-offset: 1px;
+}
+
+.jf-button:not(.jf-disabled) .jf-button-face:active {
+  background: linear-gradient(180deg, #cdcac3 0%, #e3e3db 8%, #e5e5de 94%, #f2f2f1 100%);
+  box-shadow: none;
+}
+
+.jf-button.jf-disabled .jf-button-face {
+  border-color: #c9c7ba;
+  background: #f5f4ea;
+  color: var(--jf-gray-text);
+}
+
+.jf-button.jf-standard .jf-button-face {
+  border: none;
+  border-radius: 0;
+  background: var(--jf-back);
+  box-shadow: var(--jf-raised);
+}
+
+.jf-button.jf-standard.jf-default .jf-button-face {
+  box-shadow:
+    inset 0 0 0 1px #000,
+    inset -2px -2px #716f64,
+    inset 2px 2px #fff,
+    inset -3px -3px #aca899;
+}
+
+.jf-button.jf-standard:not(.jf-disabled) .jf-button-face:active {
+  padding: 2px 1px 0 5px;
+  background: var(--jf-back);
+  box-shadow: var(--jf-pressed);
+}
+
+.jf-button.jf-standard.jf-disabled .jf-button-face {
+  background: var(--jf-back);
+  color: var(--jf-gray-text);
+  text-shadow: 1px 1px #fff;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Check boxes and radio buttons: a 13 x 13 box, its text 4 px after it, both vertically centred. */
+
+.jf-checkbox,
+.jf-radiobutton {
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.jf-check-box {
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  outline: none;
+  border: 1px solid #1c5180;
+  background: linear-gradient(135deg, #dcdcd7 0%, #fff 100%) no-repeat;
+}
+
+.jf-check-box:disabled {
+  pointer-events: none;
+  border-color: #cac8bb;
+  background: #fff;
+}
+
+.jf-checkbox .jf-check-box:checked {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath d='M2 4.5l2.5 2.5 4.5-4.5v2.2l-4.5 4.5-2.5-2.5z' fill='%2321a121'/%3E%3C/svg%3E")
+      center / 11px 11px no-repeat,
+    linear-gradient(135deg, #dcdcd7 0%, #fff 100%);
+}
+
+.jf-checkbox .jf-check-box:checked:disabled {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath d='M2 4.5l2.5 2.5 4.5-4.5v2.2l-4.5 4.5-2.5-2.5z' fill='%23cac8bb'/%3E%3C/svg%3E")
+      center / 11px 11px no-repeat,
+    #fff;
+}
+
+.jf-checkbox:not(.jf-disabled):hover .jf-check-box,
+.jf-radiobutton:not(.jf-disabled):hover .jf-check-box {
+  box-shadow:
+    inset 0 0 0 1px #fee49c,
+    inset 0 0 0 2px #fbc84f;
+}
+
+.jf-radiobutton .jf-check-box {
+  border-radius: 50%;
+}
+
+.jf-radiobutton .jf-check-box:checked {
+  background:
+    radial-gradient(circle at 45% 40%, #b7f5b4 0, #4ad047 1.6px, #21a121 2.8px, transparent 3.1px),
+    linear-gradient(135deg, #dcdcd7 0%, #fff 100%);
+}
+
+.jf-radiobutton .jf-check-box:checked:disabled {
+  background: radial-gradient(circle, #cac8bb 0, #cac8bb 2.8px, transparent 3.1px), #fff;
+}
+
+.jf-check-box:focus-visible + .jf-text {
+  outline: 1px dotted #000;
+}
+
+.jf-checkbox.jf-disabled,
+.jf-radiobutton.jf-disabled {
+  color: var(--jf-gray-text);
+}
+
+/* Classic: a sunken white box with a black check, or a sunken circle with a black dot. */
+.jf-standard .jf-check-box,
+.jf-standard .jf-check-box:disabled {
+  border: none;
+  background: #fff;
+  box-shadow: var(--jf-sunken);
+}
+
+.jf-standard .jf-check-box:disabled {
+  background: var(--jf-control);
+}
+
+.jf-checkbox.jf-standard .jf-check-box:checked {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpath d='M3 5.5l2 2 4-4v2.2l-4 4-2-2z' fill='%23000'/%3E%3C/svg%3E")
+      center / 13px 13px no-repeat,
+    #fff;
+}
+
+.jf-radiobutton.jf-standard .jf-check-box,
+.jf-radiobutton.jf-standard .jf-check-box:disabled {
+  box-shadow: none;
+  border-radius: 0;
+  background: var(--jf-classic-radio) 0 0 / 12px 12px no-repeat;
+}
+
+.jf-radiobutton.jf-standard .jf-check-box:checked {
+  background:
+    radial-gradient(circle at 6px 6px, #000 0, #000 1.8px, transparent 2.2px),
+    var(--jf-classic-radio) 0 0 / 12px 12px no-repeat;
+}
+
+.jf-standard.jf-disabled {
+  text-shadow: 1px 1px #fff;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Group boxes: a frame from half the text's height down, the text over it. */
+
+.jf-group-frame {
+  position: absolute;
+  inset: 6px 0 0;
+  box-sizing: border-box;
+  border: 1px solid #d0d0bf;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.jf-group-text {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  padding: 0 2px;
+  background: var(--jf-back);
+  color: #0046d5;
+  white-space: pre;
+  line-height: 13px;
+}
+
+.jf-group-text[hidden] {
+  display: none;
+}
+
+.jf-groupbox.jf-standard .jf-group-frame {
+  border-radius: 0;
+  border-color: #aca899 #fff #fff #aca899;
+  box-shadow:
+    inset 1px 1px #fff,
+    inset -1px -1px #aca899;
+}
+
+.jf-groupbox.jf-standard .jf-group-text {
+  color: inherit;
+}
+
+.jf-groupbox.jf-disabled .jf-group-text {
+  color: var(--jf-gray-text);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Text boxes, list boxes, combo boxes: Luna's 1 px blue-grey edge. */
+
+.jf-textbox-input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 1px 2px;
+  border: 1px solid var(--jf-edge);
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.jf-textbox.jf-grey .jf-textbox-input {
+  background: var(--jf-control);
+}
+
+.jf-textbox.jf-disabled .jf-textbox-input {
+  color: var(--jf-gray-text);
+}
+
+.jf-listbox {
+  border: 1px solid var(--jf-edge);
+  background: #fff;
+}
+
+.jf-listbox-items {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  outline: none;
+}
+
+.jf-list-item {
+  box-sizing: border-box;
+  padding: 0 2px;
+  overflow: hidden;
+  white-space: pre;
+  tab-size: 8;
+  cursor: default;
+}
+
+.jf-list-item.jf-selected {
+  background: var(--jf-highlight);
+  color: #fff;
+}
+
+.jf-listbox-items:focus-visible .jf-list-item.jf-selected {
+  outline: 1px dotted #fff;
+  outline-offset: -1px;
+}
+
+.jf-combobox {
+  display: flex;
+  border: 1px solid var(--jf-edge);
+  background: #fff;
+}
+
+.jf-combo-edit {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 2px;
+  border: none;
+  outline: none;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.jf-combobox.jf-dropdownlist .jf-combo-edit {
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.jf-combobox.jf-dropdownlist .jf-combo-edit:focus {
+  margin: 2px 1px 2px 2px;
+  padding: 0 1px;
+  background: var(--jf-highlight);
+  color: #fff;
+}
+
+.jf-combo-button {
+  flex: none;
+  box-sizing: border-box;
+  width: 17px;
+  margin: 1px;
+  border: 1px solid #b9cdf8;
+  border-radius: 2px;
+  background:
+    var(--jf-arrow-down) center / 9px 5px no-repeat,
+    linear-gradient(180deg, #e6eefc 0%, #d1dffb 50%, #b9cdf9 100%);
+}
+
+.jf-combo-button:hover {
+  background:
+    var(--jf-arrow-down) center / 9px 5px no-repeat,
+    linear-gradient(180deg, #f8fbff 0%, #e2ebfd 50%, #cddcfb 100%);
+}
+
+.jf-combobox.jf-disabled {
+  background: var(--jf-control);
+  color: var(--jf-gray-text);
+}
+
+.jf-combobox.jf-disabled .jf-combo-button {
+  border-color: #e8e8e1;
+  background: #f5f4ea;
+}
+
+.jf-combo-list {
+  box-sizing: border-box;
+  border: 1px solid #000;
+  padding: 0;
+  overflow-y: auto;
+  background: #fff;
+  color: #000;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Tab controls: Luna's tabs over a light pane. .NET 1.1 pages keep their Control background. */
+
+.jf-tab-strip {
+  position: absolute;
+  top: 0;
+  left: 2px;
+  right: 0;
+  height: 21px;
+  display: flex;
+  align-items: flex-end;
+  outline: none;
+  z-index: 1;
+}
+
+.jf-tabcontrol.jf-multiline .jf-tab-strip {
+  flex-wrap: wrap;
+}
+
+.jf-tab {
+  position: relative;
+  box-sizing: border-box;
+  height: 18px;
+  margin: 0 0 1px -1px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  border: 1px solid #919b9c;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #fff 0%, #f3f3ef 50%, #ecebe6 100%);
+  white-space: pre;
+  cursor: default;
+}
+
+.jf-tab:first-child {
+  margin-left: 0;
+}
+
+.jf-tab:hover {
+  border-top-color: #e68b2c;
+  box-shadow: inset 0 2px #ffc73c;
+}
+
+.jf-tab.jf-selected {
+  z-index: 1;
+  height: 21px;
+  margin: 0 -2px 0 -3px;
+  padding: 0 8px;
+  border-top-color: #e68b2c;
+  background: #fcfcfe;
+  box-shadow: inset 0 2px #ffc73c;
+}
+
+.jf-tab.jf-selected:first-child {
+  margin-left: -2px;
+}
+
+.jf-tab-strip:focus-visible .jf-tab.jf-selected {
+  outline: 1px dotted #000;
+  outline-offset: -4px;
+}
+
+.jf-tab-pane {
+  position: absolute;
+  top: 20px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 1px solid #919b9c;
+  background: linear-gradient(180deg, #fcfcfe 0%, #f4f3ee 100%);
+  box-shadow:
+    inset -1px -1px #fcfcfe,
+    1px 1px #d0d0bf;
+}
+
+.jf-tabcontrol.jf-disabled .jf-tab {
+  color: var(--jf-gray-text);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Pictures and the data grid */
+
+.jf-picturebox {
+  overflow: hidden;
+}
+
+.jf-picturebox > img {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.jf-picturebox > img[hidden] {
+  display: none;
+}
+
+.jf-datagrid {
+  background: #808080;
+  box-shadow: var(--jf-sunken);
+}
+
+.jf-datagrid-body {
+  position: absolute;
+  inset: 2px;
+  overflow: auto;
+  outline: none;
+}
+
+.jf-datagrid-body table {
+  border-collapse: collapse;
+  background: #fff;
+}
+
+.jf-datagrid-body th {
+  height: 17px;
+  padding: 0 3px;
+  font-weight: normal;
+  text-align: left;
+  white-space: pre;
+  background: var(--jf-control);
+  box-shadow: var(--jf-raised);
+}
+
+.jf-datagrid-body tbody th {
+  width: 12px;
+}
+
+.jf-datagrid-body tbody tr.jf-current th::before {
+  content: '\25B6';
+  font-size: 7px;
+}
+
+.jf-datagrid-body td {
+  height: 17px;
+  padding: 0 3px;
+  white-space: pre;
+  border: 1px solid var(--jf-control);
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Pop-ups: menus, combo box lists and tool tips, in the top layer. */
+
+.jf-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: #000;
+  font-family: var(--jf-font);
+  font-size: var(--jf-font-size);
+}
+
+.jf-menu {
+  box-sizing: border-box;
+  min-width: 100px;
+  padding: 2px;
+  border: 1px solid #aca899;
+  background: #fff;
+  font:
+    11px Tahoma,
+    'Microsoft Sans Serif',
+    sans-serif;
+  box-shadow: 2px 2px 2px rgb(0 0 0 / 0.3);
+  outline: none;
+  overflow: visible;
+}
+
+.jf-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 22px 0 17px;
+  white-space: pre;
+  cursor: default;
+}
+
+.jf-menu-item.jf-hot {
+  background: var(--jf-highlight);
+  color: #fff;
+}
+
+.jf-menu-item.jf-disabled {
+  color: var(--jf-gray-text);
+}
+
+.jf-menu-item.jf-checked::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M1 3.5l2.5 2.5 4.5-4.5v2.2l-4.5 4.5-2.5-2.5z'/%3E%3C/svg%3E");
+}
+
+.jf-menu-item.jf-submenu::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  border: 4px solid transparent;
+  border-left-color: currentColor;
+  border-right: none;
+}
+
+.jf-menu-separator {
+  height: 1px;
+  margin: 3px 1px;
+  background: #aca899;
+}
+
+.jf-tooltip {
+  box-sizing: border-box;
+  max-width: 480px;
+  padding: 2px 4px 3px;
+  border: 1px solid #000;
+  background: #ffffe1;
+  font:
+    11px Tahoma,
+    'Microsoft Sans Serif',
+    sans-serif;
+  white-space: pre-wrap;
+  box-shadow: 2px 2px 2px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   Luna scroll bars */
+
+.jf-window ::-webkit-scrollbar,
+.jf-popup::-webkit-scrollbar {
+  width: 17px;
+  height: 17px;
+  background: #fefefb;
+}
+
+.jf-window ::-webkit-scrollbar-track,
+.jf-popup::-webkit-scrollbar-track {
+  background: linear-gradient(90deg, #f3f1ec 0%, #fefefb 20%, #fefefb 80%, #f3f1ec 100%);
+}
+
+.jf-window ::-webkit-scrollbar-thumb,
+.jf-popup::-webkit-scrollbar-thumb {
+  border: 1px solid #fff;
+  border-radius: 3px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='8'%3E%3Cpath d='M0 .5h6M1 1.5h6M0 2.5h6M1 3.5h6M0 4.5h6M1 5.5h6M0 6.5h6M1 7.5h6' stroke='%23eef4fe'/%3E%3C/svg%3E")
+      center / 7px 8px no-repeat,
+    linear-gradient(90deg, #c8d6fb 0%, #bccdf8 50%, #b2c6f7 100%);
+  box-shadow: inset 0 0 0 1px #9eb7f3;
+}
+
+.jf-window ::-webkit-scrollbar-button:single-button,
+.jf-popup::-webkit-scrollbar-button:single-button {
+  display: block;
+  width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+  border: 1px solid #fff;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #9eb7f3;
+}
+
+.jf-window ::-webkit-scrollbar-button:single-button:vertical:decrement,
+.jf-popup::-webkit-scrollbar-button:single-button:vertical:decrement {
+  background:
+    var(--jf-arrow-up) center / 9px 5px no-repeat,
+    linear-gradient(180deg, #e1eafe 0%, #c4d4fb 100%);
+}
+
+.jf-window ::-webkit-scrollbar-button:single-button:vertical:increment,
+.jf-popup::-webkit-scrollbar-button:single-button:vertical:increment {
+  background:
+    var(--jf-arrow-down) center / 9px 5px no-repeat,
+    linear-gradient(180deg, #e1eafe 0%, #c4d4fb 100%);
+}
+
+.jf-window ::-webkit-scrollbar-corner {
   background: var(--jf-control);
 }

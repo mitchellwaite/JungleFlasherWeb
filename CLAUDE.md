@@ -51,7 +51,7 @@ src/
                      ContextMenu, ToolTip, Form (modal dialogs), MessageBox
   app/               Form1's state and logic, one module per tab (firmtools, dvdkey32, mtk, hitachi)
                      plus shared (log, ports, drive detection, settings)
-  dialogs/           the other ten forms' logic (FreeKey, FixSerial, DataBaseView, ...)
+  dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               the X360USB PRO over WebUSB, and the simulated adapter and drives
   ata/               ata.cpp: register access, ATA and ATAPI PIO commands, timeouts
   drives/            vendor protocols: liteon/, benq/, samsung/, hitachi/
@@ -65,6 +65,23 @@ tools/               gen.ts (npm run gen): designer.ts, resx.ts and emit.ts turn
 tests/               Vitest
 docs/PLAN.md         the plan and its status
 ```
+
+## The forms runtime
+
+- WinForms' API keeps WinForms' names, PascalCase included (`button.Enabled`, `textBox.AppendText`,
+  `DialogResult.OK`, `e.KeyCode === Keys.F5`), so a ported method reads like its source.
+- A form is `class Form1 extends FormOf(design)` (forms/build.ts). That gives it a typed field per
+  component, and hooks events to methods by the handler names in the design. A method keeps the
+  original's name and starts with a comment naming its source method. Parameters it doesn't use start
+  with `_`.
+- Handlers may be async: use `await MessageBox.Show(...)` and `await dialog.ShowDialog(this)` where the
+  original waited. As in WinForms, setting a property raises its Changed event, so port the code that
+  sets the property and let the event follow; don't route around it.
+- Strings where the original names itself with its version (the caption, the log's session
+  header) use `APP_TITLE` (app/title.ts). Every other text is the original's.
+- `?dialog=<Form>` in the URL opens that dialog over the main window (`main.ts`), for checking how it
+  looks.
+- DOM tests start with `// @vitest-environment happy-dom`.
 
 ## Porting rules
 

@@ -19,7 +19,7 @@ function* values(form: FormDesign): Generator<[string, DesignValue]> {
 }
 
 describe('generated designs', () => {
-  it('has the eleven forms', () => {
+  it('has the ten forms', () => {
     expect(all.map(([n]) => n).sort()).toEqual([
       'Common_Barcode',
       'DataBaseView',
@@ -30,7 +30,6 @@ describe('generated designs', () => {
       'Job_history',
       'KeyCR',
       'ProjectName',
-      'Welcome',
       'WorkingFolder',
     ]);
   });
