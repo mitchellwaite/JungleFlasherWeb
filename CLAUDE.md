@@ -7,18 +7,17 @@ only through USB adapters with register-level ("PortIO mode") access, the Xecute
 
 ## The reference
 
-- `D:\Documents\GitHub\JungleFlasherDecomp` is JungleFlasher's reconstructed source, a private repository.
-  Its branch `vs2010` is C++/CLI (easiest to read); `master` is the same program in Managed C++. Both are
-  JungleFlasherEx 0.1.97 and have the same method and control names. Read it, never change it, and
-  follow its own `CLAUDE.md` when working in it.
+- `D:\Documents\GitHub\JungleFlasherDecomp` is JungleFlasher's reconstructed source, a private repository:
+  JungleFlasherEx 0.1.97 in Managed C++ (VS .NET 2003: `__gc`, `new`, `S"..."`, `__try_cast`), on its
+  `master` branch. Read it, never change it, and follow its own `CLAUDE.md` when working in it.
 - The code is `src/JungleFlasher/`: `Form1.h` (the main window: designer code in `InitializeComponent`,
   then every method, inline), `Form1.cpp` (the X360USB PRO's open/close/commands), `ata.cpp` (the ATA and
   ATAPI PIO layer and the USB register transport), `crypto.cpp`, `md5.cpp`, the other forms' `.h`, the
   `.resx` (images) and the `.inc` data tables.
 - Its files are Windows-1252, not UTF-8: search them with `grep -a`, read them with `sed -n` or Read with
   an offset. `Form1.h` is 31,000 lines: find a method by name, don't read it whole.
-- Refer to its code by method name (`DetectLiteOnDrive`, `UsbReadPhatSpiPage`), which is the same on both
-  branches; a line number goes with the branch and commit it came from.
+- Refer to its code by method name (`DetectLiteOnDrive`, `UsbReadPhatSpiPage`); a line number goes with
+  the commit it came from.
 - Don't open, read or cite `D:\Documents\GitHub\OpenJungleFlasher` (a C# port): work from the
   decompilation.
 - Never run desktop JungleFlasher on this PC: it can install its unsigned port I/O kernel driver. It runs
@@ -175,7 +174,7 @@ npm run typecheck     # tsc on tsconfig.json (src) and tsconfig.node.json (tools
 npm run lint          # ESLint
 npm run format        # Prettier (format:check to check only; src/generated and *.md are left alone)
 npm run build         # typecheck, then the static site in dist/
-npm run gen           # regenerate src/generated from ..\JungleFlasherDecomp (or JF_DECOMP); vs2010 branch
+npm run gen           # regenerate src/generated from ..\JungleFlasherDecomp (or JF_DECOMP); master branch
 npm run gen:check     # fail if src/generated is out of date
 ```
 

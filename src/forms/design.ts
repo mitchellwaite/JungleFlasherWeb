@@ -11,7 +11,7 @@ export type DesignValue =
   | { readonly kind: 'point'; readonly x: number; readonly y: number }
   /** `System::Drawing::Size(width, height)` */
   | { readonly kind: 'size'; readonly width: number; readonly height: number }
-  /** `gcnew System::Drawing::Font(family, size, style, unit, charset)` */
+  /** `new System::Drawing::Font(family, size, style, unit, charset)` */
   | {
       readonly kind: 'font';
       readonly family: string;
@@ -26,9 +26,9 @@ export type DesignValue =
   | { readonly kind: 'ref'; readonly name: string }
   /** An image or icon from the form's .resx, bundled by Vite. */
   | { readonly kind: 'resource'; readonly name: string; readonly url: string }
-  /** `System::Int32::typeid` */
+  /** `__typeof(System::Int32)` */
   | { readonly kind: 'typeof'; readonly type: string }
-  /** Any other `gcnew T(args)`, such as `System::Globalization::CultureInfo("en-US")`. */
+  /** Any other `new T(args)`, such as `System::Globalization::CultureInfo(S"en-US")`. */
   | { readonly kind: 'new'; readonly type: string; readonly args: readonly DesignValue[] };
 
 /** A method call in the designer code other than layout bookkeeping: `toolTip->SetToolTip(ctl, text)`. */
@@ -43,7 +43,7 @@ export interface ComponentDesign {
   readonly type: string;
   /** Its namespace: `System.Windows.Forms`, `System.Data`, `System.ComponentModel`. */
   readonly namespace: string;
-  /** Constructor arguments, as in `gcnew ToolTip(this->components)`. */
+  /** Constructor arguments, as in `new ToolTip(this->components)`. */
   readonly args: readonly DesignValue[];
   /** Properties in the order the designer sets them. */
   readonly props: { readonly [name: string]: DesignValue };

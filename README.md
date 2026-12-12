@@ -119,7 +119,7 @@ the adapter had never been picked. `&kit=ck3i`, `ck3pro` or `both` adds simulate
 Pro's buttons.
 
 The UI layouts and images under `src/generated/` are generated from the decompilation by `npm run gen`
-(it needs a checkout of JungleFlasherDecomp next to this repository, on its `vs2010` branch, or its
+(it needs a checkout of JungleFlasherDecomp next to this repository, on its `master` branch, or its
 folder in `JF_DECOMP`). They are committed, so building doesn't need it; `npm run gen:check` says whether
 they are up to date.
 

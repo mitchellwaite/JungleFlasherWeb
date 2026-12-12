@@ -1,6 +1,6 @@
-// Reads a form's InitializeComponent, as the decompilation's C++/CLI designer code writes it (branch
-// vs2010), into a FormDesign. Every statement must be one this file knows: anything else is an error,
-// so nothing the designer sets is dropped without notice.
+// Reads a form's InitializeComponent, as the decompilation's Managed C++ designer code writes it (VS .NET
+// 2003's: `new`, `S"..."`, `__try_cast`, `__typeof`), into a FormDesign. Every statement must be one this
+// file knows: anything else is an error, so nothing the designer sets is dropped without notice.
 
 import type { DesignCall, DesignValue, FormDesign } from '../src/forms/design.ts';
 
@@ -121,32 +121,38 @@ export function unescapeC(literal: string): string {
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf('::') + 2);
 const namespaceOf = (path: string): string => path.slice(0, path.lastIndexOf('::')).replace(/::/g, '.');
 
+/** A managed string literal, `S"..."`. */
+const STRING = String.raw`S"(?:[^"\\]|\\.)*"`;
+
 /** One value expression of the designer code. */
 export function parseValue(text: string): DesignValue {
   const s = text.trim();
   let m: RegExpMatchArray | null;
 
-  if (/^"(?:[^"\\]|\\.)*"(?:\s*"(?:[^"\\]|\\.)*")*$/.test(s)) {
-    return [...s.matchAll(/"(?:[^"\\]|\\.)*"/g)].map((l) => unescapeC(l[0])).join('');
+  if (new RegExp(`^${STRING}(?:\\s*${STRING})*$`).test(s)) {
+    return [...s.matchAll(new RegExp(STRING, 'g'))].map((l) => unescapeC(l[0].slice(1))).join('');
   }
   if (s === 'true') return true;
   if (s === 'false') return false;
-  if (s === 'nullptr') return null;
   if ((m = s.match(/^(-?\d+(?:\.\d+)?)F?$/))) return Number(m[1]);
   if ((m = s.match(/^\((?:System::)?(?:Byte|Int32|Int16|Single)\)\s*(-?\d+(?:\.\d+)?)F?$/)))
     return Number(m[1]);
   if ((m = s.match(/^this->(\w+)$/))) return { kind: 'ref', name: m[1]! };
-  if ((m = s.match(/^\(safe_cast<[\w:]+\^\s*>\(resources->GetObject\(("(?:[^"\\]|\\.)*")\)\)\)$/))) {
-    return { kind: 'resource', name: unescapeC(m[1]!), url: '' };
+  if (
+    (m = s.match(
+      new RegExp(String.raw`^\(__try_cast<[\w:]+\s*\*\s*>\(resources->GetObject\((${STRING})\)\)\)$`),
+    ))
+  ) {
+    return { kind: 'resource', name: unescapeC(m[1]!.slice(1)), url: '' };
   }
-  if ((m = s.match(/^([\w:]+)::typeid$/))) return { kind: 'typeof', type: lastSegment(m[1]!) };
+  if ((m = s.match(/^__typeof\(([\w:]+)\)$/))) return { kind: 'typeof', type: lastSegment(m[1]!) };
   if ((m = s.match(/^System::Drawing::(Point|Size)\((.*)\)$/))) {
     const [a, b, ...rest] = splitArgs(m[2]!).map(parseValue);
     if (typeof a !== 'number' || typeof b !== 'number' || rest.length)
       throw new DesignerError(`bad ${m[1]}: ${s}`);
     return m[1] === 'Point' ? { kind: 'point', x: a, y: b } : { kind: 'size', width: a, height: b };
   }
-  if ((m = s.match(/^gcnew ([\w:]+)\((.*)\)$/))) {
+  if ((m = s.match(/^new ([\w:]+)\((.*)\)$/))) {
     const args = splitArgs(m[2]!).map(parseValue);
     if (m[1] === 'System::Drawing::Font') {
       const [family, size, style, unit, charset] = args;
@@ -179,11 +185,6 @@ function isMember(
 
 /** Parses a form's InitializeComponent. `file` is recorded as the design's source. */
 export function parseForm(name: string, source: string, file: string): FormDesign {
-  if (/=\s*new\s+System::Windows::Forms::|\bS"/.test(source)) {
-    throw new DesignerError(
-      `${file} is Managed C++ (the decompilation's master branch); check out its vs2010 branch (C++/CLI)`,
-    );
-  }
   const body = extractInitializeComponent(source);
   const form: MutableForm = {
     name,
@@ -214,16 +215,16 @@ export function parseForm(name: string, source: string, file: string): FormDesig
   for (const { line, text } of body.statements) {
     let m: RegExpMatchArray | null;
     try {
-      if (/^System::Resources::(?:Component)?ResourceManager\^\s+resources = gcnew /.test(text)) continue;
+      if (/^System::Resources::(?:Component)?ResourceManager\s*\*\s*resources = new /.test(text)) continue;
       if (
-        /^\(safe_cast<System::ComponentModel::ISupportInitialize\^\s*>\(this->\w+\)\)->(?:Begin|End)Init\(\);$/.test(
+        /^\(__try_cast<System::ComponentModel::ISupportInitialize\s*\*\s*>\(this->\w+\)\)->(?:Begin|End)Init\(\);$/.test(
           text,
         )
       ) {
         continue;
       }
-      if ((m = text.match(/^array<.+>\^ (__mcTemp__\d+) = gcnew array<.+>\((\d+)\);$/))) {
-        temps.set(m[1]!, new Array<DesignValue>(Number(m[2])).fill(null));
+      if ((m = text.match(/^([\w:]+)\s*\* (__mcTemp__\d+)\[\] = new \1\s*\*\[(\d+)\];$/))) {
+        temps.set(m[2]!, new Array<DesignValue>(Number(m[3])).fill(null));
         continue;
       }
       if ((m = text.match(/^(__mcTemp__\d+)\[(\d+)\] = (.+);$/))) {
@@ -238,7 +239,7 @@ export function parseForm(name: string, source: string, file: string): FormDesig
         form.controls.push(m[1]!);
         continue;
       }
-      if ((m = text.match(/^this->(\w+) = gcnew ((?!System::Drawing::)[\w:]+)\((.*)\);$/))) {
+      if ((m = text.match(/^this->(\w+) = new ((?!System::Drawing::)[\w:]+)\((.*)\);$/))) {
         if (components[m[1]!]) throw new DesignerError(`${m[1]} created twice`);
         components[m[1]!] = {
           type: lastSegment(m[2]!),
@@ -265,11 +266,11 @@ export function parseForm(name: string, source: string, file: string): FormDesig
         c.collections[m[2]!] = arr;
         continue;
       }
-      if ((m = text.match(/^this->(\w+)->(\w+) \+= gcnew [\w:]+\(this, &\w+::(\w+)\);$/))) {
+      if ((m = text.match(/^this->(\w+)->(\w+) \+= new [\w:]+\(this, (\w+)\);$/))) {
         setEvent(component(m[1]!, line).events, m[2]!, m[3]!, `line ${line}`, errors);
         continue;
       }
-      if ((m = text.match(/^this->(\w+) \+= gcnew [\w:]+\(this, &\w+::(\w+)\);$/))) {
+      if ((m = text.match(/^this->(\w+) \+= new [\w:]+\(this, (\w+)\);$/))) {
         setEvent(form.events, m[1]!, m[2]!, `line ${line}`, errors);
         continue;
       }

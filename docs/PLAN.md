@@ -5,9 +5,9 @@ drives only through the Xecuter X360USB PRO (and Bad Ass) over WebUSB. The UI co
 functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, each end to end, then the rest of
 JungleFlasher.
 
-The reference is the decompilation, `D:\Documents\GitHub\JungleFlasherDecomp`, branch `vs2010` (C++/CLI;
-`master` is the same program in Managed C++). Methods are named as there; line numbers are `vs2010` at
-commit `4f52a63`.
+The reference is the decompilation, `D:\Documents\GitHub\JungleFlasherDecomp`, branch `master` (Managed
+C++). Methods are named as there; line numbers are `master` at commit `5a4998f`. Until 2026-12-12 the
+reference was its `vs2010` branch, the same program in C++/CLI, which the decompilation has dropped.
 
 ## Status
 
@@ -190,7 +190,8 @@ Done (2026-12-12). What was built:
   Node 22.18 or later: the tools are TypeScript run by Node directly (its type stripping), so they import
   each other with `.ts` and use only erasable syntax.
 - `tools/gen.ts` (`npm run gen`) reads the decompilation's `src/JungleFlasher` (`../JungleFlasherDecomp`,
-  or `JF_DECOMP`; Windows-1252; it refuses the Managed C++ of the `master` branch) and writes:
+  or `JF_DECOMP`; Windows-1252; the Managed C++ of its `master` branch, since 2026-12-12: before, the
+  C++/CLI of its `vs2010` branch, from which it generated the same designs) and writes:
   - `src/generated/ui/<Form>.ts` for each of the 11 forms (`tools/designer.ts`): every component of
     `InitializeComponent` with its type, constructor arguments, properties in order, child controls in
     `Controls->Add` order (the first added is on top, so the DOM order will be reversed), `AddRange`

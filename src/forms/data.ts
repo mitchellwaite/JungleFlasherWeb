@@ -7,7 +7,7 @@ import { Event, EventArgs } from './core';
 
 export class DataColumn {
   ColumnName = '';
-  /** The column's .NET type name (`String`, `Int32`), from `System::String::typeid`. */
+  /** The column's .NET type name (`String`, `Int32`), from `__typeof(System::String)`. */
   DataType = 'String';
 }
 
@@ -59,7 +59,7 @@ export class DataTable {
 
 export class DataSet {
   DataSetName = 'NewDataSet';
-  /** `gcnew CultureInfo("en-US")` in the designer; kept as given. */
+  /** `new CultureInfo(S"en-US")` in the designer; kept as given. */
   Locale: unknown = null;
   readonly Tables: DataTable[] = [];
 }

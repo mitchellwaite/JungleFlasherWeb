@@ -4,9 +4,9 @@
 //   src/generated/res/<Form>/    the images and icons the designs use, from the forms' .resx
 //   src/generated/data/form1_data.ts       the data tables of form1_data.inc (tools/inc.ts)
 //   src/generated/data/freekey_arrays.ts   the Manual Spoof dialog's, of freekey_arrays.inc
-// The decompilation is ../JungleFlasherDecomp, or the folder in JF_DECOMP; it must be on its vs2010
-// branch (C++/CLI). `npm run gen:check` writes nothing and fails if the files differ from what it would
-// write (the first header line, which names the decompilation's commit, is not compared).
+// The decompilation is ../JungleFlasherDecomp, or the folder in JF_DECOMP, on its master branch (Managed
+// C++). `npm run gen:check` writes nothing and fails if the files differ from what it would write (the
+// first header line, which names the decompilation's commit, is not compared).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
