@@ -1,0 +1,686 @@
+# Implementation plan
+
+JungleFlasher as a single-page web app: JungleFlasherEx 0.1.97's window, tabs and functions, reaching
+drives only through the Xecuter X360USB PRO (and Bad Ass) over WebUSB. The UI comes first, then the
+functions for flashing Lite-On drives, then BenQ, Samsung and Hitachi, each end to end, then the rest of
+JungleFlasher.
+
+The reference is the decompilation, `D:\Documents\GitHub\JungleFlasherDecomp`, branch `vs2010` (C++/CLI;
+`master` is the same program in Managed C++). Methods are named as there; line numbers are `vs2010` at
+commit `4f52a63`.
+
+## Status
+
+| Phase | What | State |
+|---|---|---|
+| 0 | Scaffold, generators | not started |
+| 1 | The UI: every form, static, plus the behaviour that needs no drive | not started |
+| 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | not started |
+| 3 | Lite-On DG-16D2S, DG-16D4S, DG-16D5S: dump, spoof, write, keys, Lite-On Erase | not started |
+| 4 | BenQ VAD6038: unlock, dump, spoof, write | not started |
+| 5 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | not started |
+| 6 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | not started |
+| 7 | FirmwareTool 32 complete, the dialogs, the key database | not started |
+| 8 | DVDKey 32, the rest | not started |
+| 9 | Optional: Web Serial (DVDKey32 probe, kits), offline app | not decided |
+
+## Decisions
+
+These are my choices; each can be changed before the phase that depends on it starts.
+
+1. **TypeScript, Vite, Vitest, no UI framework.** JungleFlasher's logic drives its controls imperatively
+   (`Enabled = false`, `Text = ...`, `AppendText`). A thin WinForms-like layer keeps that shape, so a
+   ported method reads like its source and can be checked against it line by line. React or similar
+   would mean re-expressing ~550 methods as state and renders, with no gain for a fixed-layout window.
+2. **The UI is generated from the designer code**, not drawn by hand. The forms use only absolute
+   `Location` and `Size` (no docking or anchoring) and a small set of properties (`Text`, `Font`,
+   `Visible`, `Enabled`, `FlatStyle`, `BackColor`, `ReadOnly`, `Multiline`, `ScrollBars`, `Checked`,
+   `Image`, `ContextMenu`, `TabIndex`), so a generator can reproduce all 11 forms exactly, and any
+   mismatch is fixed once, in the generator.
+3. **Look: Windows 7.** The original uses `FlatStyle::System` and a Common Controls 6 manifest, so it
+   took the OS theme; the screenshots most people know are Windows 7. One stylesheet holds the theme.
+   Font: Microsoft Sans Serif 8.25 pt (11 px), as WinForms' default, with Tahoma and Arial as fallbacks.
+4. **The window is drawn as a window**: a 682 x 576 client area with a title bar, centred in the page, so
+   the ten dialogs can open over it as modal windows the way they do on the desktop.
+5. **Features a browser can't have stay visible and disabled**, with a tooltip saying why: the PC
+   port options (Via Ports Only, Non-IDE Ports; USB Only is always on), WinAPI mode (the Hitachi tab's
+   Use WinAPI radio button: Use Port I/O is always selected) and the Hitachi tab's drive-letter tools
+   (the drive letter list and its menu, Query, Scan hardware, the USB Mode B button, BurnMax), the
+   COM-port kits (CK3i, CK3 Pro LCD, kit functions, Xtractor switch) and the DVDKey32 button's COM-port
+   probe (until phase 9). Same window, nothing that pretends to work.
+6. **Storage**: registry settings (`HKCU\JungleFlasher`) go to localStorage under the same value
+   names; the key database (`HKCU\JF_KeyDB`) to IndexedDB with the same records, moving to and from
+   desktop JungleFlasher through its CSV export/import (same header and format); the working folder is a
+   directory picked with the File System Access API, its handle kept in IndexedDB (the browser asks for
+   permission again after a restart); job folders, dumps, `.bin` files and `jf.log` are written there,
+   byte for byte as desktop JungleFlasher writes them.
+7. **No firmware images in the app** (the user's decision, 2026-12-12). iXtreme, LT-Plus and stock
+   firmware images are never part of the repository, the build, the tests or anything the app downloads:
+   the user supplies them. The app recognises them by hash, as the original does:
+   `ReportGenuineFirmware`'s table (about 90 genuine, iXtreme, LT and 0800 images), the expected hash of
+   each file the auto-load steps look for (`AutoLoadLtPlusTarget`, `AutoLoadLtPlusFirmware`,
+   `AutoLoadStockFirmware`), and the Slim sector hashes. These are MD5s, the only hashes the original
+   has; a SHA-256 table could be added later only by hashing the images themselves. The auto-load steps
+   look in a `firmware` folder in the working folder, first for the original's file name
+   (`LTPlus-benq-v1.1.bin`, `orig79-4e10.bin`, ...), then for any file there whose hash matches, so a
+   renamed copy still works. What the app does carry is JungleFlasher's own data tables, some of them
+   short pieces taken from firmware (the 256-byte signatures it identifies images by, the INQUIRY and
+   IDENTIFY templates, the 276-byte spoof blocks, the Hitachi RAM code it uploads to read and flash).
+   The original can't work without them, and neither can the port.
+8. **Dropped, with nothing in their place**: the port I/O kernel driver and PCI scan, the single-instance
+   mutex and its `EasyToFind*` hand-off boxes, Explorer verbs (`RegisterBinFileVerbs`), Notepad (the key
+   database opens in the app's own text view), window position in the registry.
+
+## Architecture
+
+```
+ UI (src/forms runtime + src/generated layouts)
+   |   control events -> async handlers, one operation at a time
+ app/ (Form1's state and methods, by tab)   dialogs/   storage/   firmware/   crypto/
+   |
+ drives/liteon, benq, samsung, hitachi   (vendor intro/outro, SPI and parallel flash, keys)
+   |
+ ata/  (ata.cpp: ReadReg8/16, WriteReg8/16, WaitReg, AtaCommand, PIO in/out, ATAPI packet)
+   |
+ usb/  X360Usb: a request/reply transport with a lock and timeouts
+   |-- WebUsbX360  (navigator.usb, VID 11D4, PID 8333 / 8337, interface 0, bulk EP 1 OUT / 0x81 IN)
+   `-- SimX360     (a simulated adapter with simulated drives, for tests and ?mock=)
+```
+
+### The X360USB PRO's protocol (from `ata.cpp` and `Form1.cpp`)
+
+Every exchange is one bulk OUT packet of at most 64 bytes on endpoint 1, then (usually) one bulk IN reply
+on endpoint 0x81. The first byte is the command; replies echo it.
+
+| Request | Bytes out | Reply | Notes |
+|---|---|---|---|
+| Version | `00` | 4 bytes, version in `[2].[3]` | `ReadX360UsbProVersion` |
+| Command | `01`,`02`,`05`-`09`,`A8`,`FD`,`FE` | 1 byte echo | `SendX360UsbCommand`; `02` after open |
+| Write register | `10+reg`, lo, hi | 1 byte echo | `UsbWriteReg8/16`; reg 0-7 = data, features, count, LBA low/mid/high, device, command |
+| Read register | `20+reg` | 3 bytes: echo, lo, hi | `UsbReadReg8/16`; reg 7 = status |
+| Read block | `40`, len | len bytes, no header | `UsbReadBlock`; `PioDataIn` reads 64 at a time |
+| Write block | `41`, len, data | 2 bytes | `UsbWriteBlock`; `PioDataOut` writes 56 at a time |
+| Phat vendor bytes write | `51`, ready, 0, len, addr lo, hi, data | 6 bytes, `[0]=51`, `[2]=ready` | `UsbWritePhatVendorBytes` |
+| Phat SPI exec | `52`, ready, 0, tx lo, hi, rx lo, hi | 7 bytes | `UsbExecPhatSpiCommand` |
+| Phat page read | `53` (`'S'`), ready, 0, 0, 0, 0 | 286 bytes: 5 packets (4 x 64 + 30), each a 6-byte header with `ready` at +2, then 58/58/58/58/24 data bytes | `UsbReadPhatSpiPage` |
+| Phat page write | `54` (`'T'`), ready, `02`, bank, page, `00`, 256 data | 2 bytes, `'T'`, ready | `UsbWritePhatSpiPage` |
+| Phat key block | `93`, as `'S'` | 286 bytes | `UsbReadPhatKeyBlock` |
+| Slim (DG-16D4S) | `71` write, `72` exec, `73` read, `74` write, `94` key block | as Phat | `Usb*Slim*` |
+| Slim2 (DG-16D5S) | `81` write, `82` exec, `85` read, `87` write | as Phat | `Usb*Slim2*` |
+
+The vendor-packet functions re-send up to 8 times; their timeouts are 1-10 s. `ready` is the drive's
+vendor-mode status: 0x72 for a Lite-On, 0x73 for a BenQ, which uses the same Phat packets (phase 4).
+Samsung's parallel flash has two packets of its own, `55` and `56` (phase 5). Register 8 is written
+once, by the Phat outro (probably the adapter's device control register). Hitachi needs no adapter
+packets beyond registers and blocks (phase 6).
+
+Command `02` takes the drive for register access (`OpenX360UsbPro` sends it, as does choosing Port I/O
+on the Hitachi tab); `01`, then `05` and `07`, release it to the PC (`isUsbProReleased`), which
+JungleFlasher does for WinAPI mode on the Hitachi tab and `01` on exit. This version has no WinAPI
+mode, so it sends `02` on open and `01` only when the user disconnects the adapter or closes the page
+(best effort, on `pagehide`).
+
+Register numbers below 10 go to the adapter; JungleFlasher's other numbers are PC I/O ports, which this
+version doesn't have. In the I/O port lists an adapter is `0x0000` (`channelList` descriptions
+`TX-360USB-Pro`, `TX-360USB-Bad-Ass`).
+
+WebUSB differences to handle in `usb/`: transfers have no timeout (race them against JungleFlasher's
+2-15 s and reset the device on expiry, so no late reply is read as the next one's); reads ask for a
+multiple of the 64-byte packet size and then check the length JungleFlasher checks; attach and detach
+come from `navigator.usb` `connect`/`disconnect` events (the original's `WM_DEVICECHANGE`), and a device
+is offered only after the user has picked it once in the browser's chooser (`requestDevice`), which needs a
+click: the port group's X360USB picture becomes that button.
+
+## Phase 0: scaffold
+
+- `package.json`, Vite, TypeScript strict, Vitest, ESLint and Prettier, `index.html`, `src/main.ts`.
+- `tools/`: Node scripts, run by `npm run gen`, reading `..\JungleFlasherDecomp\src\JungleFlasher`
+  (Windows-1252):
+  - `gen-ui`: parses each form's `InitializeComponent` into a control tree (type, name, parent,
+    properties, event hookups, `Controls->Add` order) and writes `src/generated/ui/<Form>.ts`, typed, so
+    `form1.mtkWriteFlashButton` is checked by the compiler. `Controls->Add` order is z-order (first
+    added is on top), so the DOM order is reversed.
+  - `gen-assets`: the `.resx` images (`bytearray.base64`: the bitmaps) and icons (`binary.base64`,
+    .NET-serialized: unwrap the icon bytes) to `public/assets/`.
+  - `gen-data`: the `.inc` tables and other byte arrays and hash tables to `src/generated/data/`,
+    when a phase needs them.
+- Done when: `npm run dev` shows an empty 682 x 576 window titled as decided, `npm test` and
+  `npm run typecheck` pass.
+
+## Phase 1: the UI
+
+1. **The forms runtime** (`src/forms`): the 17 component types the eleven forms use (Label 164,
+   Button 74, MenuItem 54, TextBox 43, GroupBox 27, RadioButton 21, TabPage 14, PictureBox 13,
+   CheckBox 13, ContextMenu 8, ComboBox 6, ToolTip 5, TabControl 5, LinkLabel 4, ListBox 2, DataGrid 1
+   with its DataSet/DataTable columns, Timer 1),
+   each a DOM element positioned in its parent's client area, with the WinForms properties and events
+   JungleFlasher uses (`Click`, `CheckedChanged`, `SelectedIndexChanged`, `TextChanged`, `DoubleClick`,
+   `KeyDown`, `KeyPress`, `DragEnter`/`DragDrop`, `LinkClicked`, `MouseDown`), radio groups by container,
+   tab order, `Cursor` (wait cursor during operations).
+   `MessageBox.show(text, caption, buttons, icon)` returns a promise of the `DialogResult`, drawn as the
+   Windows dialog, centred on the window (the original's CBT hook did that).
+2. **Form1**, generated: the four main tabs (FirmwareTool 32, DVDKey 32, MTK Flash 32, Hitachi
+   GDR3120), the Source/Target tab controls and their advanced versions (Source, Inquiry, Identify, Drive
+   Serial; switched by Advanced View), the log, the seven context menus, the tooltips, the pictures
+   (X360USB found/missing, verified/not found).
+3. **The ten dialogs**, generated: Welcome (380 x 128), Set Working Folder (386 x 94), Enter Job Name
+   (242 x 88), Job History (298 x 216), Manual Spoof / `FreeKey` (498 x 352), Update Serial Info /
+   `FixSerial` (418 x 240), Key DataBase Viewer (554 x 520), Load DVDKey Extracts / `DumpFile`
+   (506 x 240), Load RGH Exports / `KeyCR` (504 x 166), Barcode Search (322 x 184).
+4. **Behaviour that needs no drive**: `Form1_Load` and `SaveSettingsAndSessionLog` (settings), Welcome
+   on first run, the working folder and job name, `advancedViewCheckBox_CheckedChanged`, opening and
+   dropping files into Source and Target (the file reading only; parsing is phase 3), the log's double
+   click, `Form1_KeyDown`'s shortcuts, the link labels (to the ConsoleMods guide), disabling what a
+   browser can't do (decision 5), the browser API check at startup.
+5. **Fidelity check**: screenshots of each tab and dialog of the original, taken in the decompilation's
+   XP VM or a spare PC (with the user's go-ahead), compared side by side with the app at 100% zoom;
+   differences fixed in the generator or the theme.
+
+Done when: every tab, sub-tab, menu and dialog of the original is there, in place, with its texts;
+settings survive a reload; the screenshots match apart from the theme's rendering.
+
+## Phase 2: the X360USB PRO, the ATA layer, drive detection
+
+1. `usb/WebUsbX360`: request, open (`selectConfiguration(1)`, `claimInterface(0)`, version, command
+   `02`), close, the request lock, timeouts; `connect`/`disconnect` to "XECUTER X360USB PRO attached." /
+   "removed." and `EnumerateIoPorts`; the Bad Ass the same way. `DetectX360UsbPro`,
+   `OpenX360UsbPro`, `CloseX360UsbPro`, `TransferX360UsbPacket`, `SendX360UsbCommand`,
+   `LogX360UsbProVersion` and their Bad Ass twins.
+2. `usb/SimX360`: the same interface over a simulated adapter: registers, a simulated ATAPI drive
+   (IDENTIFY PACKET DEVICE, INQUIRY, the vendor commands of phase 3), timing knobs and fault injection
+   (no reply, short reply, timeouts).
+3. `ata/`: `ata.cpp` (`ReadReg8/16`, `WriteReg8/16`, `UsbReadBlock`, `UsbWriteBlock`, `WaitReg`,
+   `AtaCommand`, `PioDataIn/Out`, `AtaNonData`, `AtaDataIn/Out`, `AtapiPacket`, `AtapiNonData`,
+   `AtapiDataIn/Out`, `InitAtaContext`, the error texts), async, with the X360USB branch only.
+4. Ports and detection: `EnumerateIoPorts` (adapters only), `ApplySelectedPort` and the three port
+   combo boxes, the USB Only check boxes, `IdentifySelectedDrive`, `DetectAtaHardDisk`, `DetectDriveMake`
+   with every probe it sends, in its order (Hitachi key read, Mode B probe, Samsung key read, BenQ,
+   Lite-On D4S, D5S, phat), the drive group boxes' labels, Refresh buttons, `SendAtapiDeviceReset`.
+   What a probe does once it has found its drive (key verification, the key database, the Verified
+   pictures) comes with that vendor's phase.
+
+Done when: with the simulator, and then with a real X360USB PRO and drive, the DVDKey 32 and MTK Flash
+32 tabs show the adapter, its version and the drive's vendor, model and firmware as desktop
+JungleFlasher does, with the same log lines.
+
+## Phase 3: Lite-On flashing
+
+The goal: detect a Lite-On on the X360USB PRO, read and save its firmware, spoof an iXtreme LT-Plus image
+with it, and write that back, with JungleFlasher's prompts, log lines and files. Phat (DG-16D2S) first,
+the smallest set; then Slim DG-16D4S, then DG-16D5S (Slim2).
+
+**How JungleFlasher's Lite-On code is organised** (what the port keeps):
+
+- The family is chosen by the MTK tab's radio buttons `phatCommandsRadioButton`,
+  `slimCommandsRadioButton`, `slim2CommandsRadioButton`, set by detection and by
+  `ProbeSpiFlashIdAndModel`; the image's kind by `slotPointers[1]->type` (4 = phat DG-16D2S, 5 =
+  DG-16D4S, 6 = LTU, 7 = LTU2).
+- Three image slots, `slotData[i].image` (256 KB each) with their metadata in `slotPointers[i]`
+  (`AllocateSlotBuffers`): 0 = Source, 1 = Target (what is written), 2 = what is read from the drive.
+  The MTK tab writes slot 1 directly; there is no hand-off step.
+- The drive's state is its ATA status register: 0x72 means "in vendor mode" (`GetPortStatus`).
+- Everything ran on the UI thread with `Sleep`, `Application::DoEvents` and Escape polled with
+  `GetAsyncKeyState`. The port is async, with an `AbortController` that Escape triggers.
+- The prompts are physical instructions (power-cycle within a second, hold Probe 3 or MPX01, return the
+  MRA hack to Normal) and Yes/No safety confirms. They stay, word for word.
+- The COM-port kit calls woven into these flows (`PowerOffViaComDevice`, `DelayedPowerCycleViaComDevice`,
+  `IsComDevicePowerControlEnabled`, the CK3 Pro LCD lines) behave as "no kit": the manual-prompt branch
+  runs. `CheckDriveLetterConflict` and `RefreshCdDvdDriveList` are dropped.
+- `hasBackupFolder` (a working folder is set) gates saving without a dialog and every auto-flash.
+  With a working folder picked (File System Access), it behaves the same; without one, saves go through
+  `showSaveFilePicker`.
+
+### 3a. Vendor mode and the flash chip (Phat)
+
+`mtkIntroButton_Click` and `SendVendorIntroAndDeviceId` (rebuilt as an async state machine: intro, the
+0x72 check, the power-cycle prompt and its retry loop of up to 200 s), `SendPhatVendorIntro`,
+`SendVendorIntroForModel`, `GetPortStatus`, the register-level vendor primitives `WritePhatVendorByte`,
+`ReadPhatVendorByte`, `ReadPhatVendorDword`, `ExecPhatSpiCommand`, `PeekPhatVendorByte`,
+`ReadPhatSpiFlashId`, `ProbeSpiFlashIdAndModel`, `UnprotectPhatSstFlash`, `IdentifyFlashChip` (its table:
+14 chips, SST, Winbond, PMC, AMIC, Macronix, Spansion, EON) and the flash chip group box,
+`ReadPhatSpiStatus`, `UpdatePhatSpiLockButton`, `mtkOutroButton_Click`, `SendVendorOutro`,
+`SendPhatVendorOutro`, `SendVendorOutroForModel`, `DisableMtkFlashButtons`/`EnableMtkFlashButtons`.
+
+### 3b. Read and save
+
+`mtkReadFlashButton_Click`, `ReadDriveFlash`, `ReadFlashByStatus`, `ReadSpiFlashChipForModel`,
+`ReadPhatSpiFlashChip` (4 banks x 256 pages, each: vendor bytes `03 bank page 00`, exec, `'S'` read),
+`SaveLiteonDump` (`Lite-OFW.bin`, then loaded as Source), "Dumped in N mS".
+
+### 3c. FirmwareTool 32 for Lite-On images
+
+`ReadFirmwareImageFile` (exactly 0x40000 bytes), `LoadFirmwareFile`, `LoadFirmwareBuffer`,
+`ParseFirmwareImage`'s Lite-On branches (the 256-byte signatures at 0x14000/0x14100, the key sector and
+its scattered key bytes, `keyOffset`, the version markers, the serial block at 0x1FF00, the dummy file
+branch), `DecodeLtuKey`/`EncodeLtuKey`, `ShowSourceFirmwareInfo`, `ShowTargetFirmwareInfo`,
+`ClearSourceFirmwareInfo`, `ClearTargetFields`, `CheckSourceSerialInfo`, `AutoLoadLtPlusTarget`,
+`SpoofTargetFromSource`, `ApplyTargetInfoToImage`, `spoofSourceToTargetButton_Click`,
+`SaveTargetFirmware` (`Lite_CFW.bin`), `ReportGenuineFirmware` (its MD5 table; it sets
+`is0800FirmwareLoaded`, which the write step reads), `targetKeyTextBox_TextChanged`,
+`AddSourceKeyToDatabase` with the key database's minimum (IndexedDB; the rest is phase 7).
+Needs MD5, AES-128 (single-block ECB and the CBC wrappers `AesEncryptCbcBlock`/`AesDecryptCbcBlock`)
+and the tables from `form1_data.inc`: the phat, slim, LTU and LTU2 signatures, the INQUIRY, IDENTIFY and
+Lite-On INQUIRY templates, the LT spoof block, the LTU/LTU2 conversion blocks. `freekey_arrays.inc` is the
+Manual Spoof dialog's (phase 7).
+
+The LT-Plus images are not part of the app (decision 7): `AutoLoadLtPlusTarget` looks for
+`firmware\LTPlus-*.bin` next to JungleFlasher; here it looks in a `firmware` folder in the working
+folder, by name and then by hash, and checks each file's MD5 as the original does.
+
+### 3d. Erase and write (Phat)
+
+`mtkEraseFlashButton_Click`, `EraseDriveFlash`, `EraseFlashByStatus`, `ErasePhatSpiFlashChip` (WREN,
+wait for WEL, chip erase, wait for ready), `WaitPhatSpiStatus` (at least 30 s as well as its count:
+JungleFlasherEx's fix), `ReportEraseFailure`, the blank check; `mtkWriteFlashButton_Click` (Ctrl+click:
+`ForceWriteFirmwareFromFile`, `LoadFirmwareFileForWrite`), `WriteDriveFlash`, `WriteFlashByStatus` (its
+checks: an image loaded, spoofed or an 0800 image, SPI not locked, a Lite-On type), `WritePhatSpiFlashChip`
+(1024 `'T'` pages), `ReportWriteFailure`, the read-back compare and "Write verified OK !";
+`spiLockButton_Click`, `ToggleSpiLock`, `LockPhatSpiStatus`, `UnlockPhatSpiStatus`,
+`SendSpiWriteEnableForModel`, `SendPhatSpiWriteEnable`; `AutoFlashLiteOnPhat`.
+
+### 3e. Phat key, dummy and Lite-On Erase (DVDKey 32 and MTK Flash 32)
+
+A stock phat answers the intro with 0x72 only after the MRA hack or a Lite-On Erase, and the erase needs
+the drive's key first, so these complete the phat path:
+`phatKeyButton_Click`, `RunPhatKeyExtraction`, `ReadPhatKeyFromDrive`, `SendPhatKeyVendorIntro` (status
+0x52), `UsbReadPhatKeyBlock`, `VerifyDriveKey`, `VerifyPhatDriveKey` (MODE SELECT/MODE SENSE page 0x3B,
+AES), `SaveKeyBin` (`Key.bin`), `ReadAndSaveInquiry` (`Inquiry.bin`), `ReadLiteonSecretInquiry`,
+`ReadAndSaveIdentify` (`Identify.bin`), `ReadAndSaveSerialBlock` (`Serial.bin`), `BuildDummyBin`,
+`SaveDummyBin` (`Dummy.bin`, loaded as Source), `SaveDummyFromLiteonTarget`, `targetSaveDummyMenuItem`;
+`liteOnEraseButton_Click`, `SendLiteOnErase` (its five confirms and the power-cycle window),
+`AutoFlashAfterLiteOnErase`; `DisableDvdKeyButtons`/`EnableDvdKeyButtons`, the drive key group box.
+
+### 3f. Slim DG-16D4S
+
+The Slim primitives (`Write/ReadSlimVendorByte`, `ExecSlimSpiCommand`, `WaitSlimSpiStatus`, the
+`Usb*Slim*` packets), `SendSlimVendorIntro`, `SendIntroDeviceIdSlim`, `SendSlimVendorOutro`,
+`ReadSlimSpiFlashId`, `ReadSlimSpiStatus`, `ClearSlimSpiStatus`, `Lock/UnlockSlimSpiStatus`,
+`ToggleSpiLockSlim`, `PromptUnlockSlimSpi`, `UpdateSlimSpiLockButton`; the unlock
+(`slimUnlockButton_Click`, `UnlockSlimDrive`, `ComputeSlimUnlockPassword`, `SendSlimUnlockPassword`,
+`ReadSlimInquiry`, `ReadSlimInquirySerial`); the secure channel (`SendSecurePage24Command`,
+`ReadDriveBlockSecure`, `ReadSecureModePage`); the online dump (`ReadFlashSlimOnline`,
+`DumpSlimFlashBanks`, `ReadSlimDriveKey`, `EraseSlimSpiSector3E000`, `WriteSlimSpiSector3E000`, its
+sector patches); `EraseFlashSlim`, `EraseSlimSpiFlashChip`, `WriteSlimFirmware`,
+`WriteSlimSpiFlashChip`; the key (`slimKeyButton_Click`, `RunSlimKeyExtraction`, `ExtractSlimKey`,
+`DecryptKeySector0225/0401/1071`, `VerifyExtractedKeySector*`, `VerifySourceKeySector*`,
+`ReadAndSaveSlimInquiry`, `SaveSlimSerialBlock`, `MatchSlimDriveHashes`, `BuildSlimDummyBin`);
+`DetectSlimDG16D4S`.
+
+### 3g. DG-16D5S (Slim2)
+
+The Slim2 primitives and packets, `SendSlim2VendorIntro`, `SendIntroDeviceIdSlim2`,
+`SendSlim2VendorOutro`, `ReadSlim2SpiFlashId`, `ReadSlim2SpiStatus`, `UpdateSlim2SpiLockButton`,
+`UnlockSlim2Drive`, `ComputeSlimUnlockPasswordD5S`, `SendSlimUnlockPasswordD5S`, `EraseFlashSlim2`,
+`EraseSlim2SpiFlashChip`, `WriteSlim2Firmware`, `WriteSlim2SpiFlashChip`, `ReadSlim2SpiFlashChip`,
+`VerifySlimDriveKey`, `DeriveSlimSessionKey`, `ComputeSlimAuthMac`, `ShiftBlockLeftOneBit`, the LTU/LTU2
+conversion in `SpoofTargetFromSource`; `DetectSlimDG16D5S`.
+
+### Done when
+
+- With the simulator: each of 3a-3g end to end, including an erase that outlasts the old poll count, a
+  failed page, a timeout and Escape, with the original's log lines.
+- With desktop JungleFlasher: the same dump through both gives the same parsed fields and the same
+  spoofed `Lite_CFW.bin`, byte for byte; the same drive data gives the same `Dummy.bin`, `Key.bin`,
+  `Inquiry.bin`, `Identify.bin`, `Serial.bin` (compared by hash).
+- On hardware, the user present, per family: identify, intro, flash ID, read twice and compare with a
+  desktop JungleFlasher dump; then, on a drive with a verified backup, erase, write, verify.
+
+The original's bugs on this path are listed with the others in "Bugs in the original", below.
+
+## Phase 4: BenQ VAD6038
+
+BenQ and Samsung are MediaTek drives, flashed on the MTK Flash 32 tab like the phat Lite-On, and they
+reuse phase 3a's phat vendor primitives and packets. BenQ answers the vendor intro with status **0x73**
+and has an **SPI** flash; it is the closest to the phat Lite-On, so it comes first. Each vendor phase is
+end to end: detection, vendor mode, dump, FirmwareTool 32 for its images, erase, write, verify.
+
+### 4a. Detection and unlock
+
+`DetectBenqDrive` (`FD 0F 'BENQ'` with 16 bytes out, 5 s; skipped on the Bad Ass, as in the original;
+"Drive is Benq.. "), the BenQ branch of `DetectDriveMake`; `benqUnlockButton_Click` (the "360 Tools" group
+box), `UnlockBenqDrive`: 49 blocks of `benqMagicKeys_tr` (784 bytes, `form1_data.inc`), each encrypted
+with `EncryptHitachiFirmware` (`Form1.cpp`: a word XOR and bit permutation through `PermuteWordBits`,
+not AES) and sent with the same CDB, command `09` after each block on the Bad Ass; then up to four
+`SendPhatVendorIntro`s expecting 0x73, "Serial flash with status 0x73".
+
+### 4b. Vendor mode, flash ID, read and save
+
+The 0x73 branches of `SendVendorIntroAndDeviceId` (with phase 3a's power-cycle loop),
+`QueryFlashDeviceId`, `ReadFlashByStatus`, `IdentifyFlashChip` (the 256 KB SPI parts);
+`ReadSpi73FlashId` (vendor bytes `90 00 00 00`, exec, 200 ms, ID at vendor bytes 4-5),
+`UnprotectSpi73SstFlash` (for SST 0xBF43); `ReadSpi73FlashChip` (4 banks x 256 pages, each: `51` vendor
+bytes `03 bank page 00`, `52` exec, `'S'` read, all with `ready` = 0x73); `SaveBenqDump` (`BENQ-OFW.bin`,
+`BENQ-OFW_1.bin` ..., then loaded as Source); `SendVendorOutro`/`SendPhatVendorOutro`.
+
+### 4c. FirmwareTool 32 for BenQ images
+
+`ParseFirmwareImage`'s type 3: subtypes by where the INQUIRY sits (SATA 6243, VAD6038 64930C, VAD6038
+0442), version text (iXtreme strings at 0x5FE0, the LT/LT-Plus marker tables), the key (the last 16 bytes
+before the first blank row in the blocks 0xA000-0xEFFF, skipping 0xD000), IDENTIFY byte-swapped, the
+80-byte serial at 0xFF00; the BenQ parts of `ShowSource/TargetFirmwareInfo`; `SpoofTargetFromSource`
+and `ApplyTargetInfoToImage` type 3 (INQUIRY and IDENTIFY in four copies, 0x10000 apart, the key, the
+serial); `AutoLoadLtPlusTarget` (`LTPlus-benq-v1.1.bin`, `LTPlus-0442-v3.0.bin`, MD5-checked);
+`SaveTargetFirmware` (`Benq_CFW.bin`); the BenQ entries of `ReportGenuineFirmware`; `DumpDrive_Click`
+(`Key.bin`, `Inquiry.bin`, `Identify.bin` from the Source dump).
+
+### 4d. Erase, write, verify
+
+The 0x73 branches of `EraseFlashByStatus` and `WriteFlashByStatus` (target must be type 3);
+`EraseSpi73FlashChip` (WREN, `WaitPhatSpiStatus` for WEL, chip erase, wait for ready: the 30 s floor
+applies), `WriteSpi73FlashChip` (1024 `'T'` pages with `ready` = 0x73; the adapter does the write enable
+and the busy wait), `ReportWriteFailure`, read-back and compare; `AutoFlashBenq` (dump, auto-load,
+spoof, confirm, erase, write, verify); Ctrl+click Write (`ForceWriteFirmwareFromFile`).
+
+## Phase 5: Samsung TS-H943 (MS25, MS28)
+
+Samsung answers the vendor intro with status **0x70** and has a **parallel** flash (SST39SF020). Its
+flash is reached by register-level byte operations and two adapter packets of its own.
+
+| Request | Bytes out | Reply | Notes |
+|---|---|---|---|
+| Parallel read | `55`, 0, len, offset, page, bank | len + 6, `[0]=55`, `[1]=70`, data at +6 | `UsbReadParallelFlashBytes`, 2 tries |
+| Parallel write | `56`, 0, len, offset, page, bank, data | 6 bytes, `[0]=56`, `[1]=70` | `UsbWriteParallelFlashBytes`; the adapter programs the bytes |
+
+A 256-byte page is five of them: 56, 56, 56, 56 and 32 bytes.
+
+### 5a. Detection, unlock, drive key
+
+`DetectSamsungAndCheckKeyDb` (`FF 08 05 ...` reads the 16-byte drive key, 250 ms; `VerifyDriveKey` /
+`VerifyPhatDriveKey`; the key database lookup, the Verified pictures and tooltips, the key database
+menu items; "Drive is Samsung.. "); `samsungUnlockButton_Click`, `UnlockSamsungDrive` (its prompt when
+no working folder is set, which tells the user about the 0800 DVD and the half-open tray for older
+iXtreme; stage 1 reads the key, stages 2 and 3 are MODE SELECTs 2 s apart, command `09` on the Bad
+Ass; then up to four intros expecting 0x70, "Parallel flash with Status 0x70"); `WriteDriveKeyDefault`
+(the Target menu's Write Key); `SaveSamsungDriveKey` (Shift+Ctrl+F1, `<key>.bin`).
+
+### 5b. Vendor mode, flash ID, read and save
+
+The 0x70 branches of `SendVendorIntroAndDeviceId`, `QueryFlashDeviceId`, `ReadFlashByStatus`;
+`WriteParallelFlashByte`, `ReadParallelFlashByte` (register level: the bank goes in the device
+register); `ReadParallelFlashId` (the JEDEC `AA 55 90` sequence and exit), `IdentifyFlashChip`
+(SST39SF020); `ReadParallelFlashChip` (4 banks x 256 pages of `55` packets, 200 ms per bank);
+`SaveSamsungDump` (`SAM-OFW.bin`, `SAM-OFW_n.bin`).
+
+### 5c. FirmwareTool 32 for Samsung images
+
+`ParseFirmwareImage`'s type 1: MS25 or MS28 (bytes at 0x868-0x86E), version text (iXtreme at 0xFFE0,
+the LT tables, LT v1.9/v2.0/v2.01 by single bytes), the key (records of 42 bytes from 0x4016, found by a
+20-byte marker); no serial; the Samsung parts of `ShowSource/TargetFirmwareInfo`, `SpoofTargetFromSource`,
+`ApplyTargetInfoToImage` type 1 (INQUIRY, IDENTIFY, key at their offsets); `AutoLoadLtPlusTarget`
+(`LT-sammy-v2.01.bin`); `SaveTargetFirmware` (`Sam_CFW.bin`); the Samsung entries of
+`ReportGenuineFirmware`; the key sector repair `ListSamsungKeySectorKeys` and `RepairSamsungKeySector`
+(run when a Source key is all zero, and by Shift+Ctrl+F10; saves `SAM-OFW-Fixed.bin`).
+
+### 5d. Erase, write, verify
+
+The 0x70 branches of `EraseFlashByStatus` and `WriteFlashByStatus` (target must be type 1);
+`EraseParallelFlashChip` (the JEDEC chip erase, then a fixed 3 s), `CheckParallelFlashBlank`,
+`EraseParallelFlashBank` (16 sector erases, 100 ms each), `WriteParallelFlashChip` (for each bank, last
+to first: erase the bank, write pages 1-255 with `56` packets, 20 ms per page; then page 0 of each bank,
+last), read-back and compare; `AutoFlashSamsung`.
+
+### Not ported (phases 4 and 5)
+
+Dead code in the original (no callers): `UsbReadParallelFlashPage` and `UsbWriteParallelFlashPage` (the
+adapter's `'W'`/`'X'` page packets), `PeekParallelFlashByte`, `WaitForDriveStatus`,
+`WriteParallelFlashBank`, `SendSpi73WriteEnable`, `ScanVendorIntroCodes`, `SendCustomVendorIntro`,
+`CreateDummyFromDriveInfo`, `VerifyDriveKeyWithNforceOption`.
+
+### Done when (phases 4 and 5)
+
+As phase 3: simulated BenQ and Samsung drives end to end (including a failed packet and Escape), the
+same dump giving the same `Benq_CFW.bin` / `Sam_CFW.bin` as desktop JungleFlasher, then on hardware with
+the user present, read-only first.
+
+## Phase 6: Hitachi-LG GDR-3120L
+
+Hitachi has its own tab, and none of the MTK code. JungleFlasher does all of it through the X360USB PRO
+in Port I/O mode: every `*PortIo` function builds its `AtaContext` from the selected port (`InitAtaContext(
+&ctx, port, 0, 1, 10000)`), so with the adapter's port 0 every register and data block goes over USB, and
+none touches a PC port directly. The flashing itself is done by code JungleFlasher uploads into the
+drive's RAM and runs there (`E7 'HIT' 3B 06` upload, `3B 07` execute); the drive needs Mode B for that,
+except for the pre-78 Classic read.
+
+**The access method.** In the original, with the adapter and USB Only, Use Port I/O is enabled but
+WinAPI is re-checked at every port scan, and choosing WinAPI releases the drive to Windows (commands
+`01 05 07`). Here, Use Port I/O is always checked and WinAPI is disabled (decision 5); the saved `HitAPi`,
+`PermPortIO` and the Ctrl+Shift+F12 shortcut have nothing left to do. The transfer methods follow
+`UpdateTransferMethodOptions`'s Port I/O branch: Classic (dump only, not 78/79) and RAM Upload. Mode
+Select and RAM Poke are disabled in Port I/O in the original too, so their `*PortIo` bodies, which the
+UI can't reach, are not ported.
+
+### 6a. Detection, revision, Mode B
+
+The Hitachi parts of `IdentifySelectedDrive` (the drive labels, the revision radio from the INQUIRY
+revision); `DetectHitachiAndCheckKeyDb` (`E7 'HIT' 01` reads the 16-byte key from the pre-78 key offset,
+`VerifyPhatDriveKey`, the key database lookup and Verified pictures), `DetectHitachi78Or79` (one Mode B
+probe), "Drive is Hitachi.. "; `sendModeBButton_Click`, `SendModeBAndRescan`,
+`SendHitachiModeBAndInquiry` (its prompt: tray open, power off, OK, power on while the dots run,
+confirm with the tray button; the Mode B CDB repeated every 250 ms until the drive takes it, Escape
+cancels; INQUIRY, revision, close the tray, up to 11 tries); `hitachiRefreshDriveButton_Click`;
+`CalculateRevisionChecksum`, `IdentifyHitachiFirmware` (15 revisions: 0032 to 0059, and 0078/0079 in four
+variants each), `ReportHitachiRevision`, `SelectHitachiRevisionRadio`, `ReadHitachiOptions`, the
+settings `HitRev`, `HitTran`, `Delay79`.
+
+### 6b. Unlocks and the tray
+
+- 47/59: `UnlockHitachiDrive`, `UnlockHitachiDrivePortIo` (12 RAM pokes of `hitachiUnlock47_q` or
+  `hitachiUnlock59_a`, exec mode on, run, exec mode off; run before every dump and flash).
+- 78/79, with the unlock audio CD: `unlock79Button_Click`, `RunUnlock79`, `AutoUnlock79PortIo` (play
+  audio, pause after `Delay79` ms, eject, exec mode on, `3B 07`), and the manual mode
+  (`unlock79AutomaticCheckBox_CheckedChanged`, `unlock79PlayButton_Click`, `PlayPauseUnlock79CdPortIo`,
+  `ExecuteUnlock79PortIo`), the CD link.
+- Tray: `hitachiOpenTrayButton_Click`/`OpenTrayPortIo`, `hitachiCloseTrayButton_Click`/`CloseTrayPortIo`,
+  `EjectDiscIfPresentPortIo` (the first step of every operation).
+
+### 6c. Dump and save (operation 0)
+
+`hitachiFlashButton_Click`, `RunHitachiOperation`'s dump branch, `DumpHitachiFlash`,
+`DumpHitachiFlashClassicPortIo` (`E7 'HIT' 01` block reads, no unlock), `DumpHitachiFlashRamUploadPortIo`
+(the read code `hitachiRead{32,36,47,59,79}`, 384 bytes, patched per block with size, address and a
+16-bit checksum, uploaded and run), the Intel check box's two block geometries (Ctrl+F6),
+`SaveAndLoadHitachiDump` (`Hit-OFW.bin`, `Hit-OFW_n.bin`), `LoadHitachiDumpToSource`, "Dumped in N mS".
+
+### 6d. FirmwareTool 32 for Hitachi images
+
+`ParseFirmwareImage`'s type 2 (the INQUIRY at 0x20B2, the strings rescanned at 0x3C000, the model from
+the revision checksum, the key offset by revision: 0x4F00, or 0x4B00/0x4C30/0x4D20/0x4E10 for 78/79,
+the 20-byte serial at 0x4F80, the firmware checksum at 0x3E7FC, the version text), encrypted images
+(`DecryptHitachiFirmware`, parse result 2, parsed again by `LoadFirmwareFile`), `EncryptHitachiFirmware`;
+the Hitachi parts of `ShowSource/TargetFirmwareInfo`, `SpoofTargetFromSource`,
+`ApplyTargetInfoToImage` type 2; `SaveTargetFirmware` (`Hit_CFW.bin`, then the offer of an encrypted
+`Hit_CFW.e.bin`); `CalculateFirmwareChecksum`; `CopySourceKeyToTarget`.
+
+### 6e. Flash LT-Plus (operation 3)
+
+`RunHitachiOperation`'s LT-Plus branch: unlock, dump to Source, refuse if the master checksum is set,
+`AutoLoadLtPlusFirmware` (picks `LTPlus-<rev>-2.0.bin` or `LTPlus-<78|79>-<variant>-3.0.bin` from the
+working folder's `firmware` folder by revision and stored checksum, MD5-checked), `CopySourceKeyToTarget`,
+`FindLtPlusSectorDiffs`, `SectorDiffers` and the sector list box; the stability test (a test pattern
+written to sector 0x3F000, read back, compared, the original put back); `FlashHitachiSector`,
+`FlashHitachiSectorRamUploadPortIo` (header `hitachiFlashHeader_v`, patched on a copy, the two flash code
+blocks and the encrypted sector, uploaded and run; erase and program happen inside the one execute
+command, under its 10 s timeout); a full dump and compare to verify.
+
+### 6f. The other operations
+
+Auto spoof (operation 2: dump to Target, Source from a file, `SpoofTargetFromSource`,
+`ApplyTargetInfoToImage`, `FindAllSectorDiffs`); restore to stock (4: `AutoLoadStockFirmware`,
+`orig<rev>.bin` files, `FindRestoreSectorDiffs`, then the checksum rewritten and sector 0x3E000 flashed);
+set checksum (5: its four Yes/No cases, sector 0x3E000); manual spoof (1: needs the Manual Spoof dialog,
+phase 7); free flash (6: hidden, Ctrl+F8; `FindFreeFlashSectorDiffs`). The radio buttons' handlers
+(`dumpDriveRadioButton_CheckedChanged` and the others), `UpdateTransferMethodOptions`.
+
+### Not ported
+
+The `*WinApi` twins of every Hitachi function, `DumpHitachiFlashRamPokePortIo`,
+`DumpHitachiFlashModeSelectPortIo`, `FlashHitachiSectorRamPokePortIo`,
+`FlashHitachiSectorModeSelectPortIo` (unreachable in Port I/O), `DumpHitachiMemoryToFile` (no callers,
+writes `c:\ram.bin`), `CheckDriveReadyPortIo` (no callers), the drive-letter tools (`ScanForHitachiDrive`,
+`QuerySelectedDriveInquiry`, `usModeBButton_Click`, the drive letter context menu, Scan hardware),
+BurnMax (hidden and SCSI pass-through only), `LoadHitachiDumpToTarget` (no callers).
+
+### Done when
+
+A simulated GDR-3120L (Mode B window, RAM upload and execute, flash sectors, the unlocks) passes every
+operation end to end; the same dump gives the same parsed fields, `Hit_CFW.bin` and `Hit_CFW.e.bin` as
+desktop JungleFlasher; on hardware with the user present: Mode B, Classic and RAM Upload dumps compared
+with a desktop JungleFlasher dump, then LT-Plus on a drive with a verified backup. The 47/59 unlock's
+Port I/O "run" step differs from its WinAPI twin (a data-out MODE SELECT whose result is ignored); check
+on hardware that it unlocks.
+
+## Phase 7: FirmwareTool 32 complete, the dialogs, the key database
+
+- What phases 3-6 didn't need of FirmwareTool 32: Kreon images (`ShowSourceKreonInfo`,
+  `ShowKreonTargetInfo`), Lite-On targets spoofed as another make (the `spoof*` 276-byte blocks), the
+  source and target context menus in full (`sourceVerifyKeyMenuItem`, `targetWriteKeyMenuItem`,
+  `targetKeyCrMenuItem`, `ReadKeyFromModePage25`, History, Update d/b), the advanced tabs (Inquiry,
+  Identify, Drive Serial) with their hex views and drops, `RepairSourceSerial`.
+- Dialogs: Manual Spoof (`FreeKey`, which Hitachi's operation 1 also uses), Update Serial Info
+  (`FixSerial`), Key DataBase Viewer (`DataBaseView`), Job History, Load DVDKey Extracts (`DumpFile`),
+  Load RGH Exports (`KeyCR`), Barcode Search (`Common_Barcode`).
+- The key database in full: `NextKeyDatabaseIndex`, `GetOrAddKeyDatabaseIndex`, `SaveKeyDatabaseEntry`,
+  `ExportKeyDatabaseCsv` and `ImportKeyDatabaseCsv` (the same CSV as desktop JungleFlasher),
+  `ShowKeyDatabaseInNotepad` as a text view, `ScanKeyDbForDriveKey`, the job folder menu items.
+
+## Phase 8: DVDKey 32, the rest
+
+The DVDKey 32 tab is almost all Lite-On (phase 3e did the phat key). What is left:
+
+- **Dummy from iXtreme** (`dummyFromIXtremeButton_Click`, `CreateDummyFromIxtreme`,
+  `RequestIxtremeDriveKey`): asks a drive running iXtreme for its key with one INQUIRY-shaped CDB. Works
+  with any make through the adapter.
+- **LO83 info** (`lo83InfoButton_Click`, `RunLo83InfoExtraction`, `ReadLo83InfoKeys`,
+  `DecryptLo83InfoDriveKey`): Lite-On 83850C v1 only, with half-tray and full-open prompts. The nForce590
+  variant is for a PC SATA controller: not ported.
+- **Import a .key file** (`importKeyFileButton_Click`, `LoadLo83KeyFile`, `BuildDummyBinFromLo83Key`),
+  **dummy from the key database** (`dummyFromKeyDbButton_Click`, `CreateDummyFromKeyDb`, Lite-On only),
+  **dummy from files** (`dummyGenButton_Click`, `CreateDummyBin` and the Load DVDKey Extracts dialog),
+  the Dummy Only check box.
+- **The DVDKey32 button itself** (`dvdKey32Button_Click`, `RunDvdKey32`, `ExtractDvdKey32Files`,
+  `ReadDriveKeyViaComPort`, its delay menu): a Lite-On phat key read in which the drive's key comes out of
+  a probe on a **COM port** (115200 baud) while the adapter floods the drive with commands `A8` and `FD`.
+  It needs Web Serial: phase 9. Until then it stays disabled.
+
+BenQ and Samsung keys don't come from this tab: they are in the flash dumps (phases 4 and 5), and Samsung's
+can also be read live (5a). Hitachi's is in its dump, or read live before 0078 (6a).
+
+## Phase 9 (optional): Web Serial
+
+The COM-port pieces, through the Web Serial API (Chromium, like WebUSB): the DVDKey32 probe key read, the
+kits (CK3i power and tray, CK3 Pro LCD and buttons, the Xtractor switch and its tray and power
+functions, `kitFunctionsCheckBox`), and so the automatic power cycles that the flows of phases 3-5 ask
+the user for. Also an installable offline app (PWA). Decide after phase 8.
+
+## Bugs in the original
+
+The traces of the flashing code found these. Same behaviour is the rule, so the port keeps each one
+unless the user decides otherwise (open question 4). "Fix?" marks the ones I suggest fixing: they can
+save or flash the wrong data, or hang.
+
+**Every MTK drive (Lite-On, BenQ, Samsung)**
+
+1. Fix? `ReadFlashByStatus` ignores the read's result, for status 0x70, 0x72 and 0x73: after a failed or
+   aborted read, the previous contents of the read buffer are saved as the dump, added to the key
+   database and spoofed. `EraseFlashByStatus`'s 0x73 branch ignores its erase and read too.
+2. Fix? `ExecPhatSpiCommand`'s first wait is 0x50001 polls even over USB, each a round trip; bound it by
+   time, as JungleFlasherEx did for the SPI waits.
+3. `EraseSlimSpiFlashChip`, `EraseSlim2SpiFlashChip` and `EraseSpi73FlashChip` compare the manufacturer
+   label by reference, so they always send chip erase `C7`, never SST's `60` or Atmel's `62`.
+4. `Read*VendorByte` and `ReadParallelFlashByte`'s timeout check is off by one, so a timeout returns a
+   stale byte instead of failing.
+5. Some echo checks test the wrong byte (`UsbExecPhatSpiCommand`, `UsbReadPhatVendorBytes`, the `'T'`/`'t'`
+   replies); the net effect is a retry.
+6. `SendVendorIntroAndDeviceId` creates a thread on status 0xD1 and never starts it; the BenQ and
+   Samsung unlocks set the flash type label only when the first intro succeeds.
+7. `DetectDriveMake` sends Hitachi (including a Mode B probe), Samsung and BenQ vendor commands to every
+   drive before the Lite-On checks. Desktop JungleFlasher does this to every drive: kept.
+
+**Lite-On**
+
+8. Fix? A dangling `else` in `EraseDriveFlash`, `ReadSpiFlashChipForModel` and `SendVendorOutroForModel`:
+   with Slim selected, the Slim operation runs and then the Phat one too.
+9. Fix? `WriteSlim2Firmware`'s verify is gated on the Phat radio button, so a D5S write is never verified.
+10. `ParseFirmwareImage`'s LT fix-up tests the Target slot even when parsing the Source, so loading a dump
+    after an LT-Plus target can patch the dump in memory.
+
+**BenQ and Samsung**
+
+11. `AutoFlashBenq` and `AutoFlashSamsung` don't check the target's type or that it was spoofed.
+12. `ReadParallelFlashChip` and `WriteParallelFlashChip` count failed packets across the whole chip
+    without resetting, so two failures anywhere abort a read.
+13. `DetectSamsungAndCheckKeyDb` reports Samsung whether or not the key verifies, and stores an
+    uninitialised string as the key database's key text; `RepairSamsungKeySector` uses uninitialised
+    values when no good key exists.
+
+**Hitachi**
+
+14. Fix? An unknown revision aborts the dump operation before the dump is saved; save it anyway.
+15. Fix? `FlashHitachiSector`'s results are never checked; only the final full compare catches a failed
+    sector.
+16. Fix? The 0x3E000-first check reads `sectors[diffs-1]`, out of bounds when there are no differences.
+17. The partial read-backs copy 256 KB from a local buffer of which only 4 KB was read;
+    `hitachiFlashHeader_v` is patched in place (the port patches a copy, which is the same behaviour).
+18. The Port I/O functions return 0 ("success") when there are no ports; `SaveAndLoadHitachiDump`
+    ignores its slot argument when a working folder is set; wrong texts (operation 6's "are a Match!",
+    the revision labels in two "Non-Stock" boxes, "Unlock" for the button that reads "Execute").
+
+## Verification
+
+- **Unit tests** (Vitest): every packet builder and parser, the crypto against known vectors, firmware
+  parsing and spoofing against dumps the user provides. Real dumps stay outside the repository (a path
+  in an environment variable); tests compare hashes and offsets, never print key bytes.
+- **Flows against the simulator**, one simulated drive per family (Lite-On phat, D4S, D5S, BenQ,
+  Samsung, Hitachi at a pre-78 revision and at 0079): identify, vendor mode or Mode B, read, erase,
+  write, the unlocks, key extraction, end to end, including timeouts, failed pages and Escape, checking
+  the log lines.
+- **Against desktop JungleFlasher**: the same input file through both (parse, spoof, save) must give the
+  same output bytes; the same drive read by both must give the same dump. Desktop JungleFlasher runs in
+  the XP VM or on a spare PC, never on this PC.
+- **On hardware**, with the user present: read-only steps first (adapter, identify, flash ID, read twice,
+  compare), then erase and write only on a drive with a verified backup.
+
+## Risks
+
+- **WinUSB on Windows.** Chrome can't use the adapter's libusb-win32 driver (Xecuter's `oem*.inf`,
+  libusb0 0.1.12.1 on this PC); the user must switch it to WinUSB with Zadig, after which desktop
+  JungleFlasher can't see it until switched back. The class is not a problem: on this PC Windows lists
+  the adapter as three devices, a hub (`11D4:8335`), the vendor function JungleFlasher uses
+  (`11D4:8333`, "X360USB PRO 64", compatible ID `USB\Class_00`, which WebUSB doesn't block) and a USB
+  mass-storage function (`11D4:8336`, class 08, which WebUSB blocks but this version doesn't need: it is
+  how the adapter hands the drive to Windows). Still to confirm on the device in phase 2: its
+  configuration and endpoint descriptors (bulk 0x01/0x81, 64 bytes), and that the 8336 function isn't
+  what appears after command `01`, in place of 8333.
+- **Speed.** Each register access is a USB round trip, through the browser's USB service. Likely a few
+  hundred microseconds to a millisecond more per exchange than libusb; the SPI paths move pages per
+  exchange, so a full read or write should stay within seconds to a minute. Measure in phase 2.
+- **Stale replies after a timeout** (above): the transport must reset rather than carry on.
+- **A tab left in the background** gets its timers throttled; transfers continue, but `sleep`s
+  stretch. Use a Web Worker for timing-sensitive waits if measurements show a problem.
+- **Bricking a drive** by a porting mistake in the erase/write paths: simulator first, byte-for-byte
+  comparisons with desktop JungleFlasher, read-back verification, the user present for the first writes.
+- **Hitachi's flash runs inside one command.** The uploaded code erases and programs a sector while the
+  drive stays busy, under a 10 s timeout polled through the adapter; a WebUSB stall there leaves a
+  half-written sector. The stability test (sector 0x3F000 first) is the original's guard; keep it, and
+  test the timeout handling on the simulator before any real flash.
+- **Timing windows.** Mode B and the vendor intros are caught by retrying while the user power-cycles
+  the drive (every 250 ms, 50 ms on the Bad Ass); the 78/79 unlock pauses the CD after `Delay79` ms
+  (500 by default). Background-tab throttling or a slow USB round trip could miss them; measure in
+  phase 2 and keep the page in front during operations.
+- **Physical media and files the app can't supply**: the 78/79 unlock CD, the 0800 DVD and activate.iso
+  for older Samsung iXtreme, and the iXtreme LT-Plus and stock Hitachi images the auto-load steps look for.
+  The user provides them; the app checks their MD5s as the original does.
+
+## Open questions
+
+1. **Window caption.** The original's is "JungleFlasherEx 0.1.97 Beta". Mine would be "JungleFlasherWeb"
+   with its own version; every other text stays as it is.
+2. **Repository visibility.** JungleFlasherDecomp is private. This repository will hold the texts, images
+   and data tables generated from it; if it stays private, nothing changes, but decide before adding a
+   remote or publishing the site.
+3. **Hosting.** A static site anywhere with HTTPS (GitHub Pages, Cloudflare Pages, a local `npm run
+   preview`); nothing is needed until phase 3 works on hardware.
+4. **The original's bugs** ("Bugs in the original"). My suggestion: fix the ones marked "Fix?" (1, 2, 8,
+   9, 14, 15, 16: they save or flash the wrong data, skip a verify, or hang), each logged as a
+   JungleFlasherWeb change; keep the rest as the original has them, since drives have been flashed that
+   way for years. Needed before phase 3's erase and write (3d).

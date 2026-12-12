@@ -1,0 +1,138 @@
+# CLAUDE.md: JungleFlasherWeb
+
+JungleFlasher rebuilt as a single-page web app: the same window, tabs and functions, talking to drives
+only through USB adapters with register-level ("PortIO mode") access, the Xecuter X360USB PRO
+(`11D4:8333`) and X360USB Bad Ass (`11D4:8337`), over WebUSB. `README.md` is the front page;
+`docs/PLAN.md` is the implementation plan and where the work stands.
+
+## The reference
+
+- `D:\Documents\GitHub\JungleFlasherDecomp` is JungleFlasher's reconstructed source, a private repository.
+  Its branch `vs2010` is C++/CLI (easiest to read); `master` is the same program in Managed C++. Both are
+  JungleFlasherEx 0.1.97 and have the same method and control names. Read it, never change it, and
+  follow its own `CLAUDE.md` when working in it.
+- The code is `src/JungleFlasher/`: `Form1.h` (the main window: designer code in `InitializeComponent`,
+  then every method, inline), `Form1.cpp` (the X360USB PRO's open/close/commands), `ata.cpp` (the ATA and
+  ATAPI PIO layer and the USB register transport), `crypto.cpp`, `md5.cpp`, the other forms' `.h`, the
+  `.resx` (images) and the `.inc` data tables.
+- Its files are Windows-1252, not UTF-8: search them with `grep -a`, read them with `sed -n` or Read with
+  an offset. `Form1.h` is 31,000 lines: find a method by name, don't read it whole.
+- Refer to its code by method name (`DetectLiteOnDrive`, `UsbReadPhatSpiPage`), which is the same on both
+  branches; a line number goes with the branch and commit it came from.
+- Don't open, read or cite `D:\Documents\GitHub\OpenJungleFlasher` (a C# port): work from the
+  decompilation.
+- Never run desktop JungleFlasher on this PC: it can install its unsigned port I/O kernel driver. It runs
+  in the decompilation's XP VM or on a spare PC; ask first.
+
+## Stack
+
+- **TypeScript** (strict), **Vite** for the dev server and build, **Vitest** for tests. Node 20+ for the
+  tools. No UI framework: JungleFlasher's code sets control properties imperatively
+  (`mtkWriteFlashButton->Enabled = false`, `logTextBox->AppendText(...)`), and the port keeps that shape
+  so it can be read side by side with the source.
+- **Browser APIs:** WebUSB (the adapter), File System Access (the working folder, saving dumps without a
+  download prompt), IndexedDB (the key database, the working folder's handle), localStorage (the
+  settings, under JungleFlasher's own value names). Chromium only; check for the APIs at startup and say
+  what is missing.
+- **Types:** `@types/w3c-web-usb` and `@types/wicg-file-system-access`.
+- **Crypto:** AES-128 (`crypto.cpp`, used one block at a time, ECB and JungleFlasher's CBC wrappers),
+  MD5 (`md5.cpp`) and the Hitachi firmware cipher, ported to synchronous TypeScript, not WebCrypto
+  (which is async and has neither MD5 nor raw single-block AES).
+
+## Layout
+
+```
+src/
+  main.ts            startup: API checks, Form1, settings, USB attach/detach
+  forms/             the WinForms-like runtime: Control, Button, Label, TextBox, CheckBox, RadioButton,
+                     GroupBox, TabControl, ComboBox, ListBox, PictureBox, LinkLabel, DataGrid,
+                     ContextMenu, ToolTip, Form (modal dialogs), MessageBox
+  app/               Form1's state and logic, one module per tab (firmtools, dvdkey32, mtk, hitachi)
+                     plus shared (log, ports, drive detection, settings)
+  dialogs/           the other ten forms' logic (FreeKey, FixSerial, DataBaseView, ...)
+  usb/               the X360USB PRO over WebUSB, and the simulated adapter and drives
+  ata/               ata.cpp: register access, ATA and ATAPI PIO commands, timeouts
+  drives/            vendor protocols: liteon/, benq/, samsung/, hitachi/
+  firmware/          image parsing, spoofing, checksums, the genuine-firmware hashes
+  crypto/            crypto.cpp and md5.cpp
+  storage/           settings, key database, working folder and job folders, jf.log
+  generated/         layouts, data tables (written by tools/, never edited by hand)
+public/assets/       images and icons from the .resx (generated)
+tools/               Node scripts that generate src/generated and public/assets from the decompilation
+tests/               Vitest
+docs/PLAN.md         the plan and its status
+```
+
+## Porting rules
+
+- **Same UI.** Layouts come from the designer code through `tools/`, not by hand: positions, sizes, texts,
+  fonts, tab order, visibility and enabled state as `InitializeComponent` sets them. Fix a layout by
+  fixing the generator. A control for something the web version can't do stays where it is, disabled,
+  with a tooltip saying why.
+- **Same names.** A TypeScript function keeps the decompilation's method name, and a control its field
+  name, so either can be found from the other. Each ported function starts with a comment naming its
+  source method.
+- **Same behaviour and texts.** Log lines, message box texts, captions and status labels are
+  JungleFlasher's, word for word, including its spacing and `\r\n`s (the log is a textarea). Drop only
+  what can't exist in a browser: the PC port and WinAPI paths, COM ports, the kernel driver, the
+  registry, Explorer verbs, a second instance. Say in the comment what was dropped and why.
+- **The original's bugs stay** unless `docs/PLAN.md` ("Bugs in the original") records that the user
+  decided to fix one; a fix is logged in the plan as a JungleFlasherWeb change. Code that the original
+  can't reach (no callers, or a UI path that is always disabled) is not ported; the plan lists it.
+- **Keep JungleFlasherEx's fixes**, the SPI wait above all: `Wait{Phat,Slim,Slim2}SpiStatus` keep polling
+  for at least 30 s as well as their count, a failed erase logs "Erase did not complete!" and stops the
+  write, and a failed page logs "Write failed at bank N, page N" (decompilation, docs/STATUS.md).
+- **Async.** Every USB transfer is a promise, so everything above the transport is `async`; `Sleep` is
+  `await sleep(ms)`, `timeGetTime` is `performance.now()`. One operation at a time: the transport holds a
+  lock around each request/reply pair, and a long operation holds the app's operation lock and disables
+  the buttons JungleFlasher disables.
+- **Timeouts.** WebUSB transfers have none: race them against JungleFlasher's timeouts (2 s to 15 s) and,
+  on expiry, reset or reopen the device so no stale reply is left queued.
+- **Data files keep their format.** What the app saves (dumps, `Key.bin`, `Inquiry.bin`,
+  `Identify.bin`, `Serial.bin`, `Dummy.bin`, the key database CSV with its header) must be byte for byte
+  what desktop JungleFlasher saves, so either can open the other's files. Ask before changing one. Logs
+  may change.
+
+## Safety
+
+- **Never print DVD key bytes**, in chat, logs of tool runs, commit messages or test output. Test
+  fixtures built from real dumps stay outside the repository; tests compare hashes, not bytes.
+- **No firmware images in the app** (the user's rule, 2026-12-12). iXtreme, LT-Plus and stock images,
+  and drive dumps, never go into the repository, the build, `public/`, the tests or anything the app
+  downloads: the user supplies them. The app recognises them by the hashes JungleFlasher has (MD5);
+  hashes are fine to include. Tests and the simulator build synthetic images from JungleFlasher's own
+  tables (signatures, templates) plus filler, never from a real image. JungleFlasher's own data tables
+  (`form1_data.inc` and the like) are not firmware images and do go in (docs/PLAN.md, decision 7).
+- **Don't quote JungleFlasher's secrets** outside `src/`: the AES keys, IVs and session constants of the
+  key verification, unlock and secure channel, the per-revision key-sector secrets and the bad-key
+  string. In docs, chat and commit messages, name them (`VerifyPhatDriveKey`'s session constant) without
+  their values. The code needs them and has them, in `src/`, copied from the decompilation.
+- Real drives: erase and write can brick a drive. Never run an erase or write against real hardware
+  unless the user asks for that run and is present; read-only steps (identify, flash ID, read) first.
+- The adapter's release commands (`01`, `05`, `07`) hand the drive to Windows as a USB mass-storage
+  device, which a browser can't reach. Send `01` only when the user disconnects the adapter or closes
+  the page, never `05` or `07`; there is no WinAPI mode, so the Hitachi tab's Use Port I/O is always
+  selected.
+- Develop and test against the simulated adapter and drives (`src/usb/sim`, `?mock=...`).
+
+## Commits and branches
+
+- **Never commit or push without the user's approval.** When a piece of work is done, say so, show what
+  would be committed, and ask; one approval covers one commit. Approval of a plan or task is not approval
+  to commit it.
+- Work on `master`. No new branches unless the user asks for one.
+- Commit messages end with a `Co-Authored-By: <model name> <noreply@anthropic.com>` trailer naming the
+  model in use.
+
+## Commands
+
+```
+npm install
+npm run dev        # Vite dev server, http://localhost:5173 (add ?mock=liteon-phat for a simulated drive)
+npm test           # Vitest
+npm run build      # static site in dist/
+npm run gen        # regenerate src/generated and public/assets from ..\JungleFlasherDecomp
+npm run typecheck  # tsc --noEmit
+```
+
+Git here is 2.14 (Git Bash): no `git switch` or `git restore`; use `git checkout`.
