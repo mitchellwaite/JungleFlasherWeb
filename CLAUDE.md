@@ -152,10 +152,11 @@ docs/PLAN.md         the plan and its status
   hashes are fine to include. Tests and the simulator build synthetic images from JungleFlasher's own
   tables (signatures, templates) plus filler, never from a real image. JungleFlasher's own data tables
   (`form1_data.inc` and the like) are not firmware images and do go in (docs/PLAN.md, decision 7).
-- **Don't quote JungleFlasher's secrets** outside `src/`: the AES keys, IVs and session constants of the
-  key verification, unlock and secure channel, the per-revision key-sector secrets and the bad-key
-  string. In docs, chat and commit messages, name them (`VerifyPhatDriveKey`'s session constant) without
-  their values. The code needs them and has them, in `src/`, copied from the decompilation.
+- **What goes in the repository:** JungleFlasher's secrets (the AES keys, IVs and session constants, the
+  per-revision key-sector secrets, the bad-key string) are part of the port and go wherever the code needs
+  them. Never commit DVD keys or data from the real drives and consoles we test with: dumps, `Key.bin`,
+  `Inquiry.bin`, `Identify.bin`, `Serial.bin`, serials, barcodes. For anything else whose place in the
+  repository is in doubt, ask the user before committing it, rather than leaving it out by rule.
 - Real drives: erase and write can brick a drive. Never run an erase or write against real hardware
   unless the user asks for that run and is present; read-only steps (identify, flash ID, read) first.
 - When a hardware test or run is finished, put the CK3i back in manual mode: Kit Functions off
