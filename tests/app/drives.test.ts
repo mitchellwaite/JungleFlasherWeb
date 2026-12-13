@@ -9,6 +9,9 @@ vi.mock('../../src/time', () => ({
 }));
 
 import { Cursors } from '../../src/forms/core';
+import { Registry } from '../../src/storage/registry';
+import { SIM_OTHER_PHAT_KEY, SIM_PHAT_KEY } from '../../src/usb/sim/phatimage';
+import { keyHexText } from './firmwareImages';
 import { createMockBackend, getProfile, SimDrive, SimX360Device, type DriveProfile } from '../../src/usb/sim';
 import { startForm } from './helpers';
 import type { Form1 } from '../../src/app/index';
@@ -208,5 +211,57 @@ describe('IdentifySelectedDrive keeps the original', () => {
 
   it('is what createMockBackend builds on', () => {
     expect(createMockBackend(new URLSearchParams('mock=samsung')).adapters).toHaveLength(1);
+  });
+});
+
+describe('the barcode is looked up in the key database', () => {
+  const BARCODE = 'D600CGSYNTHETIC00';
+
+  it('finds the record, verifies its key and enables the key database menu items', async () => {
+    const { form } = await startForm('mock=liteon-phat');
+    const list = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\SerList');
+    list.SetValue(BARCODE, '7');
+    const record = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\7');
+    record.SetValue('Key', keyHexText(SIM_PHAT_KEY));
+    record.SetValue('JobName', 'job7');
+    record.SetValue('WorkingDir', 'C:\\work\\job7');
+    record.SetValue('LastFile', 'C:\\work\\job7\\last.bin');
+    form.logTextBox.Text = '';
+    expect(await form.IdentifySelectedDrive()).toBe(2);
+    const key = keyHexText(SIM_PHAT_KEY);
+    expect(form.keyVerifiedPictureBox.element.hidden).toBe(false);
+    expect(form.keyNotFoundPictureBox.element.hidden).toBe(true);
+    expect(form.keyDvdKeyStatusLabel.Text).toBe('Verified');
+    expect(form.loadLastFileMenuItem.Enabled).toBe(true);
+    expect(form.openJobFolderMenuItem.Enabled).toBe(true);
+    expect(form.jobHistoryMenuItem.Enabled).toBe(true);
+    expect(form.openKeyDbRecordMenuItem.Enabled).toBe(true);
+    expect(form.keyDbRecordIndex).toBe('7');
+    expect(form.keyDbKeyText).toBe(key);
+    expect(form.keyDbLastFile).toBe('C:\\work\\job7\\last.bin');
+    expect(form.keyDbWorkingDir).toBe('C:\\work\\job7');
+    expect(form.logTextBox.Text).toContain(
+      '\r\nKey found in KeyDB at record (7 - job7)\r\nKey is: ' +
+        key +
+        '\r\nKey has been tested and verified, thanks C4eva ! \r\n',
+    );
+    expect(form.Cursor).toBe(Cursors.Arrow);
+  });
+
+  it('answers 1 with the drive not verified when the record holds another key', async () => {
+    const { form } = await startForm('mock=liteon-phat');
+    Registry.CurrentUser.CreateSubKey('JF_KeyDB\\SerList').SetValue(BARCODE, '7');
+    Registry.CurrentUser.CreateSubKey('JF_KeyDB\\7').SetValue('Key', keyHexText(SIM_OTHER_PHAT_KEY));
+    expect(await form.IdentifySelectedDrive()).toBe(1);
+    expect(form.keyDvdKeyStatusLabel.Text).not.toBe('Verified');
+    expect(form.keyVerifiedPictureBox.element.hidden).toBe(true);
+  });
+
+  it('shows Not Found for a barcode that is not listed', async () => {
+    const { form } = await startForm('mock=liteon-phat');
+    expect(await form.IdentifySelectedDrive()).toBe(1);
+    expect(form.keyNotFoundPictureBox.element.hidden).toBe(false);
+    expect(form.keyDvdKeyStatusLabel.Text).toBe('Not Found');
+    expect(form.jobHistoryMenuItem.Enabled).toBe(false);
   });
 });

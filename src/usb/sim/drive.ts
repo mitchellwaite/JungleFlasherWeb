@@ -603,6 +603,13 @@ export class SimDrive {
       case 0x5a: {
         // MODE SENSE (10): the answer to it
         const phat = this.phat;
+        // Page 0x25 (ReadKeyFromModePage25): the sim's choice, 26 bytes with the drive key (the flash's, all 0xFF
+        // when it has none) at 10, as the host reads it; nothing is measured.
+        if (phat && ((cdb[2] ?? 0) & 0x3f) === 0x25) {
+          const page = new Uint8Array(26);
+          page.set(phat.key ?? new Uint8Array(16).fill(0xff), 10);
+          return { kind: 'in', data: page.slice(0, Math.min((cdb[7] ?? 0) * 256 + (cdb[8] ?? 0), 26)) };
+        }
         if (!phat || ((cdb[2] ?? 0) & 0x3f) !== 0x3b) break;
         return { kind: 'in', data: phat.modeSense((cdb[7] ?? 0) * 256 + (cdb[8] ?? 0)) };
       }

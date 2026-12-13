@@ -980,7 +980,7 @@ describe('the key database (HKCU\\JF_KeyDB)', () => {
   it("adds a key as record 1 with the Source's fields, its barcode in SerList", async () => {
     const key = patternKey(0xa0);
     const form = await source(key, 'D600CGSYNTHETIC00', 'Orig.bin');
-    form.sourceUpdateKeyDbMenuItem_Click();
+    await form.sourceUpdateKeyDbMenuItem_Click();
     expect(form.logTextBox.Text).toBe('Key added to database\r\n\r\n');
     expect(form.advSourceKeyOffsetCaptionLabel.Text).toBe('DVD Key *');
     expect(Registry.CurrentUser.CreateSubKey('JF_KeyDB').GetValue('Index')).toBe('1');
@@ -1005,10 +1005,10 @@ describe('the key database (HKCU\\JF_KeyDB)', () => {
   it('a second time updates the record and numbers its dates', async () => {
     const key = patternKey(0xa0);
     const form = await source(key, 'D600CGSYNTHETIC00', 'Orig.bin');
-    form.AddSourceKeyToDatabase();
+    await form.AddSourceKeyToDatabase();
     form.logTextBox.Text = '';
-    form.AddSourceKeyToDatabase();
-    form.AddSourceKeyToDatabase();
+    await form.AddSourceKeyToDatabase();
+    await form.AddSourceKeyToDatabase();
     expect(form.logTextBox.Text).toBe('Key database updated\r\n\r\nKey database updated\r\n\r\n');
     expect(form.advSourceKeyOffsetCaptionLabel.Text).toBe('DVD Key @');
     const r = record(1);
@@ -1021,15 +1021,15 @@ describe('the key database (HKCU\\JF_KeyDB)', () => {
 
   it('numbers new keys one after the other, and stays out when the database is disabled', async () => {
     const one = await source(patternKey(0xa0), 'D600CGSYNTHETIC00', 'a.bin');
-    one.AddSourceKeyToDatabase();
+    await one.AddSourceKeyToDatabase();
     const two = await source(patternKey(0x20), 'D600CGOTHERBARCODE', 'b.bin');
-    two.AddSourceKeyToDatabase();
+    await two.AddSourceKeyToDatabase();
     expect(Registry.CurrentUser.CreateSubKey('JF_KeyDB').GetValue('Index')).toBe('2');
     expect(record(2).GetValue('Key')).toBe(keyHexText(patternKey(0x20)));
     const three = await source(patternKey(0x30), 'D600CGTHIRDBARCODE', 'c.bin');
     three.isKeyDbDisabled = true;
-    three.AddSourceKeyToDatabase();
-    three.sourceUpdateKeyDbMenuItem_Click();
+    await three.AddSourceKeyToDatabase();
+    await three.sourceUpdateKeyDbMenuItem_Click();
     expect(Registry.CurrentUser.CreateSubKey('JF_KeyDB').GetValue('Index')).toBe('2');
   });
 
@@ -1054,7 +1054,7 @@ describe('the key database (HKCU\\JF_KeyDB)', () => {
     form.hasBackupFolder = true;
     form.currentJobName = 'Job7';
     form.workingFolderPath = 'D:\\Backups\\Job7';
-    form.AddSourceKeyToDatabase();
+    await form.AddSourceKeyToDatabase();
     expect(record(1).GetValue('JobName')).toBe('Job7');
     expect(record(1).GetValue('WorkingDir')).toBe('D:\\Backups\\Job7');
   });

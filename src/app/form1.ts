@@ -838,8 +838,9 @@ export class Form1 extends FormOf(design) {
       if (this.modeSelectTransferRadioButton.Enabled) this.ramPokeTransferRadioButton.Enabled = true;
       else this.ramPokeTransferRadioButton.Enabled = false;
     }
-    // Ctrl+F9: LastPciBus, the PCI scan: dropped. Ctrl+F10: phase 8 (AddSourceKeyToDatabase).
-    // Ctrl+F12: phase 8 (ShowKeyDatabaseInNotepad).
+    // Ctrl+F9: LastPciBus, the PCI scan: dropped.
+    if (ctrl && e.KeyCode === Keys.F10 && this.isKeyDbDisabled !== true) await this.AddSourceKeyToDatabase();
+    if (ctrl && e.KeyCode === Keys.F12) this.ShowKeyDatabaseInNotepad();
     if (e.Shift && e.Control && e.KeyCode === Keys.F1)
       await this.runOperation(() => this.SaveSamsungDriveKey());
     // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 11 (SendBlankSlimPassword, LockSlimSpiStatus).

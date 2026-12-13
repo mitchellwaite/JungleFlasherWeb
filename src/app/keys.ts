@@ -9,7 +9,15 @@
 
 import { AtaContext, AtapiDataIn, AtapiDataOut, InitAtaContext, type Ref } from '../ata/ata';
 import { AesDecryptCbcBlock, AesEncryptCbcBlock } from '../crypto/aes';
-import { Cursors } from '../forms/core';
+import { Common_Barcode } from '../dialogs/commonBarcode';
+import {
+  Cursors,
+  DialogResult,
+  MessageBoxButtons,
+  MessageBoxDefaultButton,
+  MessageBoxIcon,
+} from '../forms/core';
+import { MessageBox } from '../forms/messagebox';
 import { FormatHexDump } from '../firmware/format';
 import { memcmp, memcpy, memset } from '../firmware/mem';
 import { GetDirectoryName, GetFileName } from '../firmware/path';
@@ -26,12 +34,12 @@ declare module './form1' {
     VerifyDriveKey(key: Uint8Array): Promise<number>;
     VerifyPhatDriveKey(key: Uint8Array): Promise<number>;
     NextKeyDatabaseIndex(): number;
-    GetOrAddKeyDatabaseIndex(keyText: string): number;
+    GetOrAddKeyDatabaseIndex(keyText: string): Promise<number>;
     SaveKeyDatabaseEntry(job: number): void;
-    AddSourceKeyToDatabase(): void;
+    AddSourceKeyToDatabase(): Promise<void>;
     sourceVerifyKeyMenuItem_Click(): Promise<void>;
     targetVerifyKeyMenuItem_Click(): Promise<void>;
-    sourceUpdateKeyDbMenuItem_Click(): void;
+    sourceUpdateKeyDbMenuItem_Click(): Promise<void>;
   }
 }
 
@@ -172,7 +180,7 @@ Form1.prototype.NextKeyDatabaseIndex = function (this: Form1): number {
   return index;
 };
 
-Form1.prototype.GetOrAddKeyDatabaseIndex = function (this: Form1, keyText: string): number {
+Form1.prototype.GetOrAddKeyDatabaseIndex = async function (this: Form1, keyText: string): Promise<number> {
   // GetOrAddKeyDatabaseIndex
   const source = this.slotPointers[0]!;
   let value: string;
@@ -192,9 +200,25 @@ Form1.prototype.GetOrAddKeyDatabaseIndex = function (this: Form1, keyText: strin
     const serial = cString(source.serial);
     key.SetValue(substring(serial, 17), value);
     if (serial === 'D608CG73880800348' && this.isFormReady === true) {
-      // Phase 8 (Common_Barcode): the box "Barcode is common to all Lite-On DG-16D2S following the 13146 System
-      // update" (PhatKey, Yes/No) and, on Yes, the Common_Barcode dialog and the cover barcode's first 17
-      // characters as a second SerList entry. Needs this method to be async.
+      const answer = await MessageBox.Show(
+        'Barcode is common to all Lite-On DG-16D2S following the 13146 System update' +
+          '\n' +
+          'Do you wish to enter the actual barcode as a second Key DB Barcode entry' +
+          '\n' +
+          'Click YES to manually enter and include the Case Barcode.',
+        'PhatKey',
+        MessageBoxButtons.YesNo,
+        MessageBoxIcon.Question,
+        MessageBoxDefaultButton.Button1,
+      );
+      if (answer === DialogResult.Yes) {
+        const barcode = new Common_Barcode();
+        if ((await barcode.ShowDialog(this)) === DialogResult.OK) {
+          // serial->Substring(0, 17) twice, as the original does: it throws on a shorter text.
+          const cover = substring(barcode.coverBarcodeTextBox.Text, 17);
+          key.SetValue(substring(cover, 17), value);
+        }
+      }
     }
   }
   if (source.type !== 4 && source.spoofType === 4 && source.serial[0] !== 0 && source.serial[0] !== 0xff) {
@@ -282,17 +306,17 @@ Form1.prototype.SaveKeyDatabaseEntry = function (this: Form1, job: number): void
   key.Close();
 };
 
-Form1.prototype.AddSourceKeyToDatabase = function (this: Form1): void {
+Form1.prototype.AddSourceKeyToDatabase = async function (this: Form1): Promise<void> {
   // AddSourceKeyToDatabase
   if (this.isKeyDbDisabled === true) return;
   if (this.sourceKeyTextBox.TextLength === 0) return;
-  const job = this.GetOrAddKeyDatabaseIndex(this.sourceKeyTextBox.Text);
+  const job = await this.GetOrAddKeyDatabaseIndex(this.sourceKeyTextBox.Text);
   this.SaveKeyDatabaseEntry(job);
 };
 
-Form1.prototype.sourceUpdateKeyDbMenuItem_Click = function (this: Form1): void {
+Form1.prototype.sourceUpdateKeyDbMenuItem_Click = async function (this: Form1): Promise<void> {
   // sourceUpdateKeyDbMenuItem_Click
-  if (this.isKeyDbDisabled !== true) this.AddSourceKeyToDatabase();
+  if (this.isKeyDbDisabled !== true) await this.AddSourceKeyToDatabase();
 };
 
 // -------------------------------------------------------------------------------------------------

@@ -40,8 +40,14 @@ in vendor mode (flash ID, read, erase, write, verify), the dump, the auto-flash,
 images, the key's save and write, and the key-sector repair. It runs end to end on the simulator. On real
 hardware, only a bare PCB with blank flash has been tried so far: the intro, flash ID and reads worked, and
 the write stopped partway (the board stopped answering). A full end-to-end test on a working drive is still
-to come. Then come Hitachi and the rest of JungleFlasher; the
-Lite-On slims (DG-16D4S, DG-16D5S, LTU, LTU2) are parked as a phase of their own (phase 11).
+to come.
+
+The key database and the rest of FirmwareTool 32 are in (phase 8): the Key DataBase Viewer (search, delete,
+Job History, Open Job File, and the CSV export and import in desktop JungleFlasher's format), the Source key's
+and the Key DB menu's items (Load Last File, Open Job Folder, Job History, Ctrl+F10, and Ctrl+F12's text
+view), Update Serial Info for a Lite-On dummy's barcodes, Kreon images, and Load RGH Exports (Key C/R) for an
+LTU or LTU2 Target, whose drive steps on the slims wait for phase 11. Then comes Hitachi; the Lite-On slims
+(DG-16D4S, DG-16D5S, LTU, LTU2) are parked as a phase of their own (phase 11).
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from

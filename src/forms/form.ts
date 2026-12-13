@@ -305,10 +305,21 @@ export class Form extends Control {
     }
   }
 
+  /** Click handlers on the form still running: a modal form closes after them (Control.OnClick). */
+  readonly #running = new Set<Promise<void>>();
+
+  /** @internal A click's handlers, which a modal form's closing waits for. */
+  _holdOpenFor(running: Promise<void>): void {
+    if (!this.#dialog) return;
+    this.#running.add(running);
+    void running.finally(() => this.#running.delete(running));
+  }
+
   async #closeModal(): Promise<void> {
     const dialog = this.#dialog;
     if (!dialog || this.#closing) return;
     this.#closing = true;
+    while (this.#running.size > 0) await Promise.all(this.#running);
     const e = new CancelEventArgs();
     await this.Closing.invokeAsync(this, e);
     this.#closing = false;

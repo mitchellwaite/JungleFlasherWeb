@@ -93,6 +93,60 @@ export function createFolder(
   return parent.getDirectoryHandle(name, { create: true });
 }
 
+/**
+ * The folders from `rootPath` down to `path`, both JungleFlasher paths (backslashes, any case: Windows'), or null when
+ * `path` is not `rootPath` or under it, or has a "..". The key database's paths (WorkingDir, LastFile) are made of
+ * the working folder's path and job folder names, so this is how far one is below the working folder.
+ */
+function pathBelow(rootPath: string, path: string): string[] | null {
+  const split = (p: string): string[] => p.split(/[\\/]+/).filter((part) => part !== '' && part !== '.');
+  const root = split(rootPath);
+  const full = split(path);
+  if (root.length === 0 || full.length < root.length || full.includes('..')) return null;
+  for (let i = 0; i < root.length; i++) if (full[i]!.toLowerCase() !== root[i]!.toLowerCase()) return null;
+  return full.slice(root.length);
+}
+
+/**
+ * Directory::Exists and its folder for a JungleFlasher path (the key database's WorkingDir, a job folder): `root`
+ * is the working folder the user picked and `rootPath` its path as the app shows it (the Backup Dir). Null when the
+ * path is not under it, or a folder on the way doesn't exist. A browser reaches no other folder.
+ */
+export async function folderAtPath(
+  root: FileSystemDirectoryHandle | null,
+  rootPath: string,
+  path: string,
+): Promise<FileSystemDirectoryHandle | null> {
+  const parts = pathBelow(rootPath, path);
+  if (!root || parts === null) return null;
+  let dir = root;
+  for (const part of parts) {
+    try {
+      dir = await dir.getDirectoryHandle(part);
+    } catch {
+      return null;
+    }
+  }
+  return dir;
+}
+
+/** File::Exists and the file for a JungleFlasher path (the key database's LastFile), as folderAtPath; else null. */
+export async function fileAtPath(
+  root: FileSystemDirectoryHandle | null,
+  rootPath: string,
+  path: string,
+): Promise<File | null> {
+  const parts = pathBelow(rootPath, path);
+  if (!root || parts === null || parts.length === 0) return null;
+  let dir = root;
+  try {
+    for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+    return await (await dir.getFileHandle(parts[parts.length - 1]!)).getFile();
+  } catch {
+    return null;
+  }
+}
+
 // Windows-1252 for the bytes 0x80-0x9F; the rest of 0x00-0xFF is Latin-1.
 const CP1252_HIGH = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
 

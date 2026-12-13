@@ -315,7 +315,7 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
   // ParseFirmwareImage: identifies the image in slotData[slot] (a Lite-On family's by its INQUIRY or its 256-byte
   // signature), fills slotPointers[slot] and logs what it found. Returns 0 for an image it can't parse, 2 to be
   // called again (an encrypted Hitachi image, decrypted in place), 3 for a Kreon image, else 1. The Samsung,
-  // Hitachi, BenQ and Kreon branches keep their conditions; their bodies are the later phases'.
+  // Hitachi, BenQ and Kreon branches keep their conditions; the Kreon branch's body is here, the others are the later phases'.
   const sl = this.slotPointers[slot]!;
   // Bug 10 (docs/PLAN.md, "Bugs in the original"): the LT fix-up near the end tests the Target slot, whichever slot
   // is being parsed, so loading a dump after an LT-Plus target patches the dump in memory.
@@ -578,9 +578,26 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
         break;
     }
     if (i === 0x113e4 || i === 0x11ef8 || i === 0x14166) {
-      // Phase 8 (Kreon): "Kreon Inquiry found", the INQUIRY and IDENTIFY strings copied to the slot (the
-      // IDENTIFY scan from 0x11000 on), type 9, and return 3, which LoadFirmwareBuffer answers with
-      // ShowSourceKreonInfo or ShowKreonTargetInfo.
+      this.logTextBox.AppendText('Kreon Inquiry found' + '\r\n');
+      memcpy(sl.inquiry, img.subarray(i), 96);
+      memcpy(sl.osig, img.subarray(i + 8), 28);
+      sl.inquiryOffset = i;
+      // The original's scan runs to 0x155000, past the 256 KB image (a miss reads zeros there).
+      for (j = 0x11000; j < 0x155000; j++) {
+        if (
+          img[j] === 0xc0 &&
+          img[j + 1] === 0x85 &&
+          img[j + 2] === 0 &&
+          img[j + 3] === 0 &&
+          img[j + 4] === 0 &&
+          img[j + 5] === 0
+        )
+          break;
+      }
+      memcpy(sl.identify, img.subarray(j), 180);
+      sl.identifyOffset = j;
+      sl.type = 9;
+      return 3;
     }
     if (memcmp(encHitachi, img, 32) === 0) {
       // Phase 7 (Hitachi): "Encrypted Hitachi f/w detected", DecryptHitachiFirmware(img, img2, 0x40000)
@@ -1108,13 +1125,13 @@ Form1.prototype.LoadFirmwareFile = async function (this: Form1, file: File, slot
   if (parsed === 3) {
     if (slot === 0) {
       this.ClearSourceFirmwareInfo();
-      // Phase 8 (Kreon): ShowSourceKreonInfo().
+      this.ShowSourceKreonInfo();
       this.mainTabControl.SelectedTab = this.Firmtools;
       return 0;
     }
     if (slot === 1) {
       this.ClearTargetFields();
-      // Phase 8 (Kreon): ShowKreonTargetInfo().
+      this.ShowKreonTargetInfo();
       this.mainTabControl.SelectedTab = this.Firmtools;
       return 0;
     }
@@ -1171,13 +1188,13 @@ Form1.prototype.LoadFirmwareBuffer = async function (
   if (parsed === 3) {
     if (slot === 0) {
       this.ClearSourceFirmwareInfo();
-      // Phase 8 (Kreon): ShowSourceKreonInfo().
+      this.ShowSourceKreonInfo();
       this.mainTabControl.SelectedTab = this.Firmtools;
       return 0;
     }
     if (slot === 1) {
       this.ClearTargetFields();
-      // Phase 8 (Kreon): ShowKreonTargetInfo().
+      this.ShowKreonTargetInfo();
       this.mainTabControl.SelectedTab = this.Firmtools;
       return 0;
     }
@@ -1192,7 +1209,7 @@ Form1.prototype.LoadFirmwareBuffer = async function (
   if (slot === 0) {
     this.ClearSourceFirmwareInfo();
     this.ShowSourceFirmwareInfo();
-    if (this.isKeyDbDisabled !== true) this.AddSourceKeyToDatabase();
+    if (this.isKeyDbDisabled !== true) await this.AddSourceKeyToDatabase();
     if (this.slotPointers[0]!.type === 4) await this.CheckSourceSerialInfo();
     if (load === 1) {
       this.mainTabControl.SelectedTab = this.Firmtools;
@@ -1787,14 +1804,14 @@ Form1.prototype.CheckSourceSerialInfo = async function (this: Form1): Promise<vo
     }
     msg = '';
     msg += 'Do you wish to repair the serial from drive barcodes ?' + '\n';
-    // The answer is Yes or No; Yes repairs the serial. Phase 8 (Update Serial Info): RepairSourceSerial().
-    await MessageBox.Show(
+    const repair = await MessageBox.Show(
       msg,
       'Loading Dummy.bin',
       MessageBoxButtons.YesNo,
       MessageBoxIcon.Hand,
       MessageBoxDefaultButton.Button2,
     );
+    if (repair === DialogResult.Yes) await this.RepairSourceSerial();
   }
 };
 

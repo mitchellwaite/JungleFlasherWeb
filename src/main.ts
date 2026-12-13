@@ -21,6 +21,7 @@ import { Job_history } from './dialogs/jobHistory';
 import { KeyCR } from './dialogs/keyCr';
 import { ProjectName } from './dialogs/projectName';
 import { WorkingFolder } from './dialogs/workingFolder';
+import { initKeyDb } from './storage/keydb';
 import { setUsbBackend } from './usb/device';
 
 /** `?dialog=FreeKey` opens a dialog over the main window once it is up: for checking the forms' looks. */
@@ -56,6 +57,9 @@ if (params.has('mock')) {
     reportError(error);
   }
 }
+
+// The key database (HKCU\JF_KeyDB) is loaded from IndexedDB into memory before anything reads it.
+await initKeyDb();
 
 const form = new Form1();
 form.Text = APP_TITLE;

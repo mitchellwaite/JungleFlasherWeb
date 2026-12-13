@@ -20,6 +20,7 @@ import {
   type Ref,
 } from '../ata/ata';
 import { Application, CheckState, Cursors } from '../forms/core';
+import { ParseHexValue } from '../firmware/format';
 import { Registry } from '../storage/registry';
 import { sleep } from '../time';
 import { formatHexString } from './dvdkey';
@@ -202,23 +203,101 @@ Form1.prototype.IdentifySelectedDrive = async function (this: Form1): Promise<nu
     this.Cursor = Cursors.Arrow;
     return 1;
   }
-  // Phase 8: the barcode's key database lookup (JF_KeyDB\SerList[barcode], then the record's Key, JobName,
-  // WorkingDir and LastFile, VerifyDriveKey and the "Key found in KeyDB at record" log lines). Until then the
-  // barcode is never found, and what the original's not-found branch ends with is done:
-  void barcode;
-  this.keyVerifiedPictureBox.Visible = false;
-  this.keyNotFoundPictureBox.Visible = true;
-  this.mtkVerifiedPictureBox.Visible = false;
-  this.mtkNotFoundPictureBox.Visible = true;
-  this.loadLastFileMenuItem.Enabled = false;
-  this.openJobFolderMenuItem.Enabled = false;
-  this.jobHistoryMenuItem.Enabled = false;
-  this.openKeyDbRecordMenuItem.Enabled = false;
-  this.mainToolTip.SetToolTip(this.keyVerifiedPictureBox, null);
-  this.mainToolTip.SetToolTip(this.mtkVerifiedPictureBox, null);
-  this.mtkDvdKeyStatusLabel.Text = 'Not Found';
-  this.keyDvdKeyStatusLabel.Text = 'Not Found';
-  this.Cursor = Cursors.Arrow;
+  // The barcode's key database lookup: JF_KeyDB\SerList[barcode], then the record's Key, JobName, WorkingDir and
+  // LastFile; the drive must accept the record's key (VerifyDriveKey) for it to be shown as found.
+  let key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\SerList');
+  const listed = key.GetValue(barcode);
+  let record: string;
+  if (listed !== null) {
+    record = listed;
+    key.Close();
+  } else {
+    this.keyVerifiedPictureBox.Visible = false;
+    this.keyNotFoundPictureBox.Visible = true;
+    this.mtkVerifiedPictureBox.Visible = false;
+    this.mtkNotFoundPictureBox.Visible = true;
+    this.loadLastFileMenuItem.Enabled = false;
+    this.openJobFolderMenuItem.Enabled = false;
+    this.jobHistoryMenuItem.Enabled = false;
+    this.openKeyDbRecordMenuItem.Enabled = false;
+    this.mainToolTip.SetToolTip(this.keyVerifiedPictureBox, null);
+    this.mainToolTip.SetToolTip(this.mtkVerifiedPictureBox, null);
+    this.mtkDvdKeyStatusLabel.Text = 'Not Found';
+    this.keyDvdKeyStatusLabel.Text = 'Not Found';
+    this.Cursor = Cursors.Arrow;
+    key.Close();
+    return 1;
+  }
+  key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\' + record);
+  // A record without a Key leaves the original's keyStr empty (its Substring then throws), one without a JobName
+  // its uninitialised string: '' here.
+  let keyStr = '';
+  let jobName = '';
+  const storedKey = key.GetValue('Key');
+  if (storedKey !== null) {
+    keyStr = storedKey;
+    this.keyDbKeyText = keyStr;
+  }
+  const storedJob = key.GetValue('JobName');
+  if (storedJob !== null) jobName = storedJob;
+  const workingDir = key.GetValue('WorkingDir') ?? '';
+  const lastFile = key.GetValue('LastFile') ?? '';
+  const drvKey = new Uint8Array(16);
+  const parsed = new Uint8Array(2);
+  for (let i = 0; i < 32; i += 2) {
+    if (keyStr.length < i + 2)
+      throw new RangeError('Index and length must refer to a location within the string.');
+    ParseHexValue(parsed, keyStr.slice(i, i + 2), 2);
+    drvKey[i / 2] = parsed[0]!;
+  }
+  if ((await this.VerifyDriveKey(drvKey)) === 1) {
+    const tip =
+      'Drive Barcode found in KeyDB (' +
+      record +
+      ' - ' +
+      jobName +
+      ')' +
+      '\r\n' +
+      'Barcode is: ' +
+      barcode +
+      '\r\n' +
+      'Key is: ' +
+      keyStr;
+    this.mainToolTip.SetToolTip(this.keyVerifiedPictureBox, tip);
+    this.mainToolTip.SetToolTip(this.mtkVerifiedPictureBox, tip);
+    this.keyVerifiedPictureBox.Visible = true;
+    this.keyNotFoundPictureBox.Visible = false;
+    this.mtkVerifiedPictureBox.Visible = true;
+    this.mtkNotFoundPictureBox.Visible = false;
+    if (lastFile !== '') this.loadLastFileMenuItem.Enabled = true;
+    this.openJobFolderMenuItem.Enabled = true;
+    this.jobHistoryMenuItem.Enabled = true;
+    this.openKeyDbRecordMenuItem.Enabled = true;
+    this.mtkDvdKeyStatusLabel.Text = 'Verified';
+    this.keyDvdKeyStatusLabel.Text = 'Verified';
+    this.keyDbKeyText = keyStr;
+    this.keyDbRecordIndex = record;
+    this.keyDbLastFile = lastFile;
+    this.keyDbWorkingDir = workingDir;
+    key.Close();
+    this.Cursor = Cursors.Arrow;
+    if (this.isFormReady === true)
+      this.logTextBox.AppendText(
+        '\r\n' +
+          'Key found in KeyDB at record (' +
+          record +
+          ' - ' +
+          jobName +
+          ')' +
+          '\r\n' +
+          'Key is: ' +
+          keyStr +
+          '\r\n' +
+          'Key has been tested and verified, thanks C4eva ! ' +
+          '\r\n',
+      );
+    return 2;
+  }
   return 1;
 };
 

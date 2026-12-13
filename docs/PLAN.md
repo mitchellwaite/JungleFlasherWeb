@@ -21,7 +21,7 @@ reference was its `vs2010` branch, the same program in C++/CLI, which the decomp
 | 5 | BenQ VAD6038: unlock, dump, spoof, write | done (2026-12-12): on the simulator, and end to end on the user's VAD6038 0442 (unlock, dump, auto-load and spoof LT-Plus 3.0, erase, write, verify, power cycle, read back). Started the same day, the user's choice: a BenQ is what they have to hand |
 | 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | in progress (2026-12-12): done on the simulator; on the user's bare PCB (blank flash) the Intro, flash ID and reads worked, and two writes stopped partway (the board stops answering). **No full end-to-end test yet: the user is to get a working drive to test with later** |
 | 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | not started |
-| 8 | FirmwareTool 32 complete, the dialogs, the key database | not started |
+| 8 | FirmwareTool 32 complete, the dialogs, the key database | done (2026-12-12): on the simulator and in the browser; Key C/R's steps on the slim drives wait for phase 11. It needs no drive of its own |
 | 9 | DVDKey 32, the rest | done but SlimKey (phase 11), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
 | 10 | Optional: Web Serial (a DVDKey32 probe on a COM port that isn't a kit's, Xtractors), offline app | not decided |
 | 11 | Lite-On slims: DG-16D4S, DG-16D5S, LTU, LTU2, SlimKey | parked (the user's decision, 2026-12-12: taken out of phase 4, after which it was next; BenQ goes first) |
@@ -58,7 +58,11 @@ These are my choices; each can be changed before the phase that depends on it st
    nothing that pretends to work.
 6. **Storage**: registry settings (`HKCU\JungleFlasher`) go to localStorage under the same value
    names; the key database (`HKCU\JF_KeyDB`) to IndexedDB with the same records, moving to and from
-   desktop JungleFlasher through its CSV export/import (same header and format); the working folder is a
+   desktop JungleFlasher through its CSV export/import (same header and format). (Phase 8: the database
+   `JungleFlasherWeb-KeyDB`, one store keyed by the registry path; it is loaded into memory at startup, so
+   the registry calls stay synchronous, and the keys changed while code runs are written in one transaction
+   when it yields. The first start moves what an earlier version left in localStorage. Where IndexedDB is
+   missing or refuses, it stays in localStorage. Two tabs each keep their own copy.) The working folder is a
    directory picked with the File System Access API, its handle kept in IndexedDB (the browser asks for
    permission again after a restart); job folders, dumps, `.bin` files and `jf.log` are written there,
    byte for byte as desktop JungleFlasher writes them.
@@ -1106,6 +1110,53 @@ on hardware that it unlocks.
   `ExportKeyDatabaseCsv` and `ImportKeyDatabaseCsv` (the same CSV as desktop JungleFlasher),
   `ShowKeyDatabaseInNotepad` as a text view, `ScanKeyDbForDriveKey`, the job folder menu items.
 
+### Where it stands (2026-12-12)
+
+**Done on the simulator and in the browser.** The Lite-On targets spoofed as another make turned out to be in
+already (`SpoofTargetFromSource` and `ApplyTargetInfoToImage` copy every `spoof*` block, checked line by line).
+Form1's `ExportKeyDatabaseCsv` and `ImportKeyDatabaseCsv` have no callers (the viewer has its own export and
+import, which are ported), so they are not.
+
+- **The key database** (`storage/keydb.ts`): IndexedDB under the registry's API, as decision 6 says. Tried in
+  the browser pane: the viewer read records from IndexedDB, and a delete made there was still there after a
+  reload.
+- **The Key DataBase Viewer** (`dialogs/dataBaseView.ts`, its Form1 side in `app/keydb.ts`): the grid, the
+  record's properties, the job search, Delete, Job History, Open Job File and the CSV export and import. The
+  CSV is byte for byte the original's (its header with `asctime`, CRLF, Windows-1252); the test derives the
+  expected bytes from `ExportKeyDatabaseToCsv`. Open Job File told Form1 to load the file through the hidden
+  "EasyToFindSource" box (decision 8): it calls Form1's `LoadFirmwareFile` instead, and a record's path is
+  reached only under the working folder the user picked (`folderAtPath` and `fileAtPath`,
+  `storage/folders.ts`). After OK, Form1's working folder follows the record's, its handle too where the
+  browser can reach it (otherwise none, so a save goes to the save dialog, as the original's `fopen` into a
+  missing folder does).
+- **Job History** (`dialogs/jobHistory.ts`, `app/jobs.ts`), Load Last File, Open Job Folder, Ctrl+F10
+  (`AddSourceKeyToDatabase`) and Ctrl+F12 (`ShowKeyDatabaseInNotepad`, in the app's own text window, decision
+  8). Detection's barcode lookup in the key database (`IdentifySelectedDrive`) and the common DG-16D2S
+  barcode's box and Barcode Search in `GetOrAddKeyDatabaseIndex` are in.
+- **Update Serial Info** (`dialogs/fixSerial.ts`, `RepairSourceSerial` in `app/serial.ts`): from a double-click
+  on the Source's serial or the Yes in Loading Dummy.bin's box.
+- **Kreon images** (`app/kreon.ts` and `ParseFirmwareImage`'s Kreon branch).
+- **Load RGH Exports and Key C/R** (`dialogs/keyCr.ts`, `app/keycr.ts`): the LTU and LTU2 patches, the
+  re-parse, `VerifyDriveKey`, `ReadKeyFromModePage25` (MODE SENSE page 0x25; the simulator answers it with
+  its key) and the save. On a DG-16D4S, DG-16D5S or DL10N the next step is a phase 11 method
+  (`ReadDriveBlockSecure`, `ReadSlimInquirySerial`): there the run stops, with nothing logged, parsed or
+  saved, so no half-patched image is saved as if complete.
+
+JungleFlasherWeb changes to the forms runtime, found on the way:
+
+- A modal form waits for its buttons' async Click handlers before it closes (`Control.OnClick`,
+  `Event.invokeTracked`). WinForms' handlers don't yield, so the modal loop closed the form after them;
+  here Update Serial Info's OK (the fields, then the save dialog) was cut short at its first wait.
+- The DataGrid (`forms/data.ts`) has table styles, the current cell, selection, hit tests, a DataView
+  (`RowFilter`, `Sort`) and data bindings through a CurrencyManager. It builds its table again only when
+  the rows or columns change; a new current row or selection restyles the rows it has, so the cell under
+  the pointer stays and a double-click reaches it (the viewer's Job History).
+
+Left open, none of them in the original's behaviour that matters: what .NET 1.1's DataGrid does with a row
+outside its rows (`CurrentRowIndex`, `Select`; the port ignores it), the sort arrow on a clicked column
+header (not drawn), and a horizontal scroll bar the viewer's grid shows (its columns and the vertical scroll
+bar fill the grid's width exactly).
+
 ## Phase 9: DVDKey 32, the rest
 
 **Done but SlimKey, brought forward after phase 4** (the user's request, 2026-12-12; SlimKey comes with the
@@ -1289,6 +1340,37 @@ save or flash the wrong data, or hang.
     `FF FF`; it stays the wait cursor until the next operation sets it.
 22. `DisableMtkFlashButtons` and `DisableDvdKeyButtons` index the port list with no port selected
     (`-1`, unsigned): the port treats that as no port.
+
+**The key database and FirmwareTool 32's dialogs (phase 8, all kept for now)**
+
+25. To decide. The viewer's CSV import cuts each line apart with C's `strtok`, which treats a run of commas
+    as one separator: an empty field shifts every field after it by one. A record with no Spoof, the usual
+    case, is exported with an empty field, so desktop JungleFlasher's own export of it imports wrongly (the
+    Key lands in KeyLoc, and so on). A fix would change only the import: the export's bytes stay the same.
+26. The import reads a line with `fgets(line, 1024)` (a longer line is read as two). It takes its record
+    count from the header, which is the `Index` value (the last record's number), where the export writes
+    only the records that have a Key; when the file has fewer lines, it parses the last buffer again: a
+    record with only its ID. It stores the
+    literal "n/a" in Updated and Lastfile, writes `Lastfile` where the records have `LastFile` (the
+    registry's names ignore case), and leaves the AppStarting cursor when the file can't be opened.
+27. The export writes deleted records too; it, `ShowKeyDatabaseInNotepad` and `LoadKeyDatabase` throw on a
+    record missing a value they need (a NullReferenceException in the original). The job search puts the
+    text into the filter as it is, so a `'` in it throws.
+28. Delete in the viewer's grid menu acts on the record shown, which a right-click on blank space leaves as
+    it was.
+29. `Job_history_Load` removes the item `i - 1` when the last date equals Updated: the last date only when
+    "Created" is listed above it; without it, the wrong item, or an exception.
+30. `openJobFolderMenuItem_Click` tests the folder above the record's WorkingDir, not the WorkingDir.
+31. `IdentifySelectedDrive`'s barcode lookup throws on a record without a 32-digit Key (`Substring`), and a
+    key that doesn't verify returns with the wait cursor on.
+32. Update Serial Info: `FixSerial_Load` tests 18 bytes of the 16-byte laser barcode, and tests the laser
+    barcode's bytes again for PCB line 1; the Apply methods write the text as typed into the image but its
+    upper-case form into the serial data; OK after a failed save still closes with OK, and the unsaved
+    image is loaded.
+33. The Kreon IDENTIFY scan runs to 0x155000, past the 256 KB image: a miss copies zeros.
+34. Load RGH Exports: a cancelled browse clears its flag but leaves the old name and OK enabled; Key C/R
+    re-parses and saves a Target that is neither LTU nor LTU2 unchanged, goes on after a blank key read,
+    and saves after a failed key verification.
 
 **DVDKey 32 (phase 9)**
 

@@ -533,7 +533,10 @@ export class Control {
   }
 
   protected OnClick(e: EventArgs): void {
-    this.Click.invoke(this, e);
+    // A click's handlers run to their end before a modal form closes, as in .NET, where a handler doesn't yield
+    // and the modal loop looks at DialogResult only after it returns: the form waits for the async ones.
+    const running = this.Click.invokeTracked(this, e);
+    (this.FindForm() as { _holdOpenFor?(running: Promise<void>): void } | null)?._holdOpenFor?.(running);
   }
 
   protected OnDoubleClick(e: EventArgs): void {

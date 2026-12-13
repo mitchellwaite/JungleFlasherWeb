@@ -1,7 +1,10 @@
 // The registry as JungleFlasher uses it (HKCU\JungleFlasher, string values), kept in localStorage so
 // ported code reads as its source: `Registry.CurrentUser.CreateSubKey("JungleFlasher")`, `GetValue`,
 // `SetValue`. Each key is one localStorage entry, `jf:HKCU\<path>`, holding its values as JSON.
-// (The key database, HKCU\JF_KeyDB, moves to IndexedDB in phase 8: docs/PLAN.md, decision 6.)
+// The key database, HKCU\JF_KeyDB and below, is held in memory and kept in IndexedDB (keydb.ts: docs/PLAN.md,
+// decision 6); where that is unavailable it stays in localStorage like the rest.
+
+import { getKeyDb, isKeyDbPath } from './keydb';
 
 const PREFIX = 'jf:HKCU\\';
 
@@ -23,7 +26,7 @@ export class RegistryKey {
   constructor(path: string) {
     this.#path = path;
     this.Name = `HKEY_CURRENT_USER\\${path}`;
-    this.#values = load(path);
+    this.#values = (isKeyDbPath(path) ? getKeyDb()?.open(path) : undefined) ?? load(path);
   }
 
   /** A value's stored name: value names are case-insensitive (JungleFlasher reads IOPort, writes ioport). */
@@ -55,9 +58,19 @@ export class RegistryKey {
     return Object.keys(this.#values);
   }
 
+  /** How many values the key holds. */
+  get ValueCount(): number {
+    return Object.keys(this.#values).length;
+  }
+
   Close(): void {}
 
   #save(): void {
+    const keyDb = isKeyDbPath(this.#path) ? getKeyDb() : null;
+    if (keyDb) {
+      keyDb.save(this.#path);
+      return;
+    }
     try {
       localStorage.setItem(PREFIX + this.#path, JSON.stringify(this.#values));
     } catch (error) {

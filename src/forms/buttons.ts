@@ -95,7 +95,7 @@ export class Button extends ButtonBase {
 
   protected override OnClick(e: EventArgs): void {
     // As .NET's Button.OnClick: the form's DialogResult first (a modal form closes once the click's
-    // handlers have run), then the Click event.
+    // handlers have run, async ones included: Control.OnClick), then the Click event.
     const form = this.FindForm() as { DialogResult: DialogResult } | null;
     if (form && this.DialogResult !== DialogResult.None) form.DialogResult = this.DialogResult;
     super.OnClick(e);

@@ -15,3 +15,8 @@ import './dvdkey';
 import './lo83info';
 import './dvdkey32';
 import './dummy';
+import './keydb';
+import './jobs';
+import './serial';
+import './kreon';
+import './keycr';

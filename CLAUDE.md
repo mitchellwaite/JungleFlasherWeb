@@ -58,9 +58,11 @@ src/
                      flash in vendor mode 0x73, the dump's save, AutoFlashBenq),
                      samsung.ts (the Samsung TS-H943: the Sammy unlock, its parallel flash in vendor mode
                      0x70, the dump's save, AutoFlashSamsung, the drive key's save and write, the key sector
-                     repair), firmware.ts (FirmwareTool 32), keys.ts (Verify Key, the key database); index.ts
-                     loads them all. Later vendors get modules of their own beside phat.ts, benq.ts and
-                     samsung.ts
+                     repair), firmware.ts (FirmwareTool 32), keys.ts (Verify Key, the key database), keydb.ts
+                     (the Key DataBase Viewer's menu items and button), jobs.ts (Job History, Load Last File,
+                     Open Job Folder, Ctrl+F12's text view), serial.ts (RepairSourceSerial), kreon.ts (Kreon
+                     images), keycr.ts (Key C/R, ReadKeyFromModePage25); index.ts loads them all. Later
+                     vendors get modules of their own beside phat.ts, benq.ts and samsung.ts
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
                      over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver
@@ -70,8 +72,9 @@ src/
                      hashes, the LT-Plus lookup, LTU keys, memcmp/memcpy and paths for ported code
   crypto/            aes.ts (crypto.cpp and the CBC wrappers), md5.ts (md5.cpp), hitachi.ts (Form1.cpp's
                      Hitachi firmware cipher, which also encrypts the BenQ unlock's blocks)
-  storage/           registry.ts (settings and, until phase 8, the key database), folders.ts (the
-                     working folder and job folders)
+  storage/           registry.ts (the registry: settings in localStorage), keydb.ts (the key database,
+                     HKCU\JF_KeyDB, in memory and IndexedDB), folders.ts (the working folder and job
+                     folders, and the key database's paths under it)
   generated/         written by tools/, never edited by hand: ui/<Form>.ts (each form's design, typed by
                      forms/design.ts), res/<Form>/ (the .resx images they import), data/ (the .inc
                      tables: form1_data.ts, freekey_arrays.ts)

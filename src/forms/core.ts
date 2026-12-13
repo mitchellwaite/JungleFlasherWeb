@@ -81,14 +81,24 @@ export class Event<A extends EventArgs = EventArgs> {
 
   /** Raises the event without waiting for async handlers; their failures are reported. */
   invoke(sender: unknown, e: A): void {
+    void this.invokeTracked(sender, e);
+  }
+
+  /**
+   * Raises the event as invoke does (each handler starts without waiting for the one before), and resolves once
+   * the async handlers have finished: what a modal form waits for before it closes (Control.OnClick).
+   */
+  invokeTracked(sender: unknown, e: A): Promise<void> {
+    const running: Promise<void>[] = [];
     for (const handler of [...this.#handlers]) {
       try {
         const result = handler(sender, e);
-        if (result instanceof Promise) result.catch(reportError);
+        if (result instanceof Promise) running.push(result.catch(reportError));
       } catch (error) {
         reportError(error);
       }
     }
+    return running.length === 0 ? Promise.resolve() : Promise.all(running).then(() => undefined);
   }
 
   /** Raises the event and waits for each handler in turn (Load and Closing, whose outcome matters). */

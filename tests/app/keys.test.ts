@@ -8,12 +8,13 @@ vi.mock('../../src/time', () => ({
   timeGetTime: () => performance.now(),
 }));
 
+import { Common_Barcode } from '../../src/dialogs/commonBarcode';
 import { DialogResult } from '../../src/forms/core';
 import { fwSig7485_fb } from '../../src/generated/data/form1_data';
 import { Registry } from '../../src/storage/registry';
 import { buildPhatImage, SIM_OTHER_PHAT_KEY, SIM_PHAT_KEY } from '../../src/usb/sim/phatimage';
 import { fileOf, keyHexText, signatureImage } from './firmwareImages';
-import { startForm } from './helpers';
+import { startForm, stubMessageBoxes } from './helpers';
 import { Form1 } from '../../src/app/index';
 
 afterEach(() => {
@@ -106,7 +107,7 @@ describe('the Verify Key menu items', () => {
   it("Source: a key in the database says which record, and enables the record's menu items", async () => {
     const { form } = await startForm('mock=liteon-phat', undefined, { answer: () => DialogResult.No });
     await loadSource(form, SIM_PHAT_KEY);
-    form.sourceUpdateKeyDbMenuItem_Click();
+    await form.sourceUpdateKeyDbMenuItem_Click();
     form.logTextBox.Text = '';
     await form.sourceVerifyKeyMenuItem_Click();
     const text = keyHexText(SIM_PHAT_KEY);
@@ -160,5 +161,49 @@ describe('the Verify Key menu items', () => {
     form.logTextBox.Text = '';
     await form.sourceVerifyKeyMenuItem_Click();
     expect(form.logTextBox.Text).toBe('No drive present on port ' + form.mtkIoPortComboBox.Text + '\r\n\r\n');
+  });
+});
+
+describe('GetOrAddKeyDatabaseIndex with the common Lite-On barcode', () => {
+  const COMMON = 'D608CG73880800348';
+
+  /** A Source of type 4 (the Lite-On phat) whose serial is `serial`. */
+  async function sourceWithSerial(
+    answer: DialogResult,
+  ): Promise<{ form: Form1; boxes: { text: string; caption: string }[] }> {
+    const { form } = await startForm('mock=liteon-phat');
+    const boxes = stubMessageBoxes(() => answer);
+    form.slotPointers[0]!.type = 4;
+    form.slotPointers[0]!.serial.fill(0);
+    form.slotPointers[0]!.serial.set(Array.from(COMMON, (c) => c.charCodeAt(0)));
+    return { form, boxes };
+  }
+
+  it('asks and, on Yes, lists the cover barcode as a second entry', async () => {
+    const { form, boxes } = await sourceWithSerial(DialogResult.Yes);
+    vi.spyOn(Common_Barcode.prototype, 'ShowDialog').mockImplementation(function (this: Common_Barcode) {
+      this.coverBarcodeTextBox.Text = 'D600CGCOVERCODE01   ';
+      return Promise.resolve(DialogResult.OK);
+    });
+    const job = await form.GetOrAddKeyDatabaseIndex('00112233445566778899AABBCCDDEEFF');
+    expect(boxes).toEqual([
+      {
+        text:
+          'Barcode is common to all Lite-On DG-16D2S following the 13146 System update\n' +
+          'Do you wish to enter the actual barcode as a second Key DB Barcode entry\n' +
+          'Click YES to manually enter and include the Case Barcode.',
+        caption: 'PhatKey',
+      },
+    ]);
+    const list = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\SerList');
+    expect(list.GetValue(COMMON)).toBe(String(job));
+    expect(list.GetValue('D600CGCOVERCODE01')).toBe(String(job));
+  });
+
+  it('adds nothing more on No', async () => {
+    const { form, boxes } = await sourceWithSerial(DialogResult.No);
+    await form.GetOrAddKeyDatabaseIndex('00112233445566778899AABBCCDDEEFF');
+    expect(boxes).toHaveLength(1);
+    expect(Registry.CurrentUser.CreateSubKey('JF_KeyDB\\SerList').GetValueNames()).toEqual([COMMON]);
   });
 });
