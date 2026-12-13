@@ -1,6 +1,10 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# The start scripts: cmd.exe wants CRLF, sh wants LF, whatever the checkout's settings
+*.bat text eol=crlf
+*.sh text eol=lf
+
 # The images generated from the decompilation's .resx
 *.png binary
 *.bmp binary
