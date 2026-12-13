@@ -322,8 +322,13 @@ describe('ParseFirmwareImage: the Lite-On phat', () => {
       expect(cString(slot.spoofOsig)).toBe('');
     });
 
-    it('of a slim drive is type 5', async () => {
-      const slot = (await loaded(dummy(inq9504_w, id7485_aa), 0)).slotPointers[0]!;
+    it('of a slim drive is type 5 (its key sector is checked: tests/app/slimfw.test.ts)', async () => {
+      // The 9504's key is the 16 bytes scattered over the key sector at 0x2A000 that 0xA030 repeats.
+      const image = dummy(inq9504_w, id7485_aa);
+      KEY_SCATTER.forEach((offset, i) => {
+        image[0x2a000 + offset] = image[0xa030 + i]!;
+      });
+      const slot = (await loaded(image, 0)).slotPointers[0]!;
       expect([slot.type, slot.subtype]).toEqual([5, 1]);
       expect(cString(slot.osig)).toBe('PLDS    DG-16D4S        9504');
     });

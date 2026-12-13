@@ -147,13 +147,9 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
   this.flashSizeLabel.Text = '';
   this.flashTypeLabel.Text = '';
   this.logTextBox.AppendText('Sending Vendor Intro to port ' + this.keyPortAddressLabel.Text + '\r\n');
-  if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): SendSlimVendorIntro.
-    st = 0;
-  } else if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim2): SendSlim2VendorIntro.
-    st = 0;
-  } else st = (await this.SendPhatVendorIntro()) & 0xff;
+  if (this.slimCommandsRadioButton.Checked === true) st = (await this.SendSlimVendorIntro()) & 0xff;
+  else if (this.slim2CommandsRadioButton.Checked === true) st = (await this.SendSlim2VendorIntro()) & 0xff;
+  else st = (await this.SendPhatVendorIntro()) & 0xff;
   this.vendorIntroFlag = false;
   if (st === 0x73) {
     this.logTextBox.AppendText('\r\n' + 'Serial flash found with Status 0x73' + '\r\n');
@@ -171,12 +167,8 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
     id = await this.ReadParallelFlashId();
   } else if (st === 0x72) {
     id = await foundSerialFlash(this, 1000);
-    if (this.slimCommandsRadioButton.Checked === true) {
-      // Phase 11 (Slim): UpdateSlimSpiLockButton.
-    }
-    if (this.slim2CommandsRadioButton.Checked === true) {
-      // Phase 11 (Slim2): UpdateSlim2SpiLockButton.
-    }
+    if (this.slimCommandsRadioButton.Checked === true) await this.UpdateSlimSpiLockButton();
+    if (this.slim2CommandsRadioButton.Checked === true) await this.UpdateSlim2SpiLockButton();
     if (this.phatCommandsRadioButton.Checked === true) await this.UpdatePhatSpiLockButton();
     if (id === 0) {
       await sleep(1000);
@@ -255,13 +247,9 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
         }
         if (st === 0x72) {
           id = await foundSerialFlash(this, 1500);
-          if (this.slimCommandsRadioButton.Checked === true) {
-            // Phase 11 (Slim): UpdateSlimSpiLockButton.
-          }
+          if (this.slimCommandsRadioButton.Checked === true) await this.UpdateSlimSpiLockButton();
           if (this.phatCommandsRadioButton.Checked === true) await this.UpdatePhatSpiLockButton();
-          if (this.slim2CommandsRadioButton.Checked === true) {
-            // Phase 11 (Slim2): UpdateSlim2SpiLockButton.
-          }
+          if (this.slim2CommandsRadioButton.Checked === true) await this.UpdateSlim2SpiLockButton();
           if (id === 0) {
             await sleep(1000);
             id = await this.ProbeSpiFlashIdAndModel();
@@ -494,33 +482,33 @@ Form1.prototype.IdentifyFlashChip = async function (this: Form1, flashId: number
 
 Form1.prototype.ProbeSpiFlashIdAndModel = async function (this: Form1): Promise<number> {
   // ProbeSpiFlashIdAndModel
-  let id = 0;
+  let id: number;
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): id = ReadSlimSpiFlashId.
+    id = await this.ReadSlimSpiFlashId();
     if (id === 0) {
       id = await this.ReadPhatSpiFlashId();
       if (id === 0) {
-        // Phase 11 (Slim2): id = ReadSlim2SpiFlashId.
+        id = await this.ReadSlim2SpiFlashId();
         if (id !== 0 && this.slim2CommandsRadioButton.Visible === true) {
           this.slim2CommandsRadioButton.Checked = true;
         }
       } else this.phatCommandsRadioButton.Checked = true;
     }
   } else if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim2): id = ReadSlim2SpiFlashId.
+    id = await this.ReadSlim2SpiFlashId();
     if (id === 0) {
       id = await this.ReadPhatSpiFlashId();
       if (id === 0) {
-        // Phase 11 (Slim): id = ReadSlimSpiFlashId.
+        id = await this.ReadSlimSpiFlashId();
         if (id !== 0) this.slimCommandsRadioButton.Checked = true;
       } else this.phatCommandsRadioButton.Checked = true;
     }
   } else {
     id = await this.ReadPhatSpiFlashId();
     if (id === 0) {
-      // Phase 11 (Slim2): id = ReadSlim2SpiFlashId.
+      id = await this.ReadSlim2SpiFlashId();
       if (id === 0) {
-        // Phase 11 (Slim): id = ReadSlimSpiFlashId.
+        id = await this.ReadSlimSpiFlashId();
         if (id !== 0) this.slimCommandsRadioButton.Checked = true;
       } else if (this.slim2CommandsRadioButton.Visible === true) this.slim2CommandsRadioButton.Checked = true;
     }
@@ -816,9 +804,8 @@ Form1.prototype.mtkReadFlashButton_Click = function (this: Form1): Promise<void>
 
 Form1.prototype.ReadDriveFlash = async function (this: Form1): Promise<void> {
   // ReadDriveFlash
-  if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): ReadFlashSlimOnline.
-  } else await this.ReadFlashByStatus();
+  if (this.slimCommandsRadioButton.Checked === true) await this.ReadFlashSlimOnline();
+  else await this.ReadFlashByStatus();
 };
 
 Form1.prototype.ReadFlashByStatus = async function (this: Form1): Promise<void> {
@@ -917,14 +904,11 @@ Form1.prototype.mtkEraseFlashButton_Click = function (this: Form1): Promise<void
 
 Form1.prototype.EraseDriveFlash = async function (this: Form1): Promise<void> {
   // EraseDriveFlash
-  if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): EraseFlashSlim.
-  }
+  if (this.slimCommandsRadioButton.Checked === true) await this.EraseFlashSlim();
   // The original's `else` belongs to this second `if`: with Slim selected, EraseFlashByStatus runs as well
   // (docs/PLAN.md, bug 8: kept).
-  if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim2): EraseFlashSlim2.
-  } else await this.EraseFlashByStatus();
+  if (this.slim2CommandsRadioButton.Checked === true) await this.EraseFlashSlim2();
+  else await this.EraseFlashByStatus();
 };
 
 Form1.prototype.EraseFlashByStatus = async function (this: Form1): Promise<void> {
@@ -1004,9 +988,8 @@ Form1.prototype.EraseFlashByStatus = async function (this: Form1): Promise<void>
 Form1.prototype.spiLockButton_Click = function (this: Form1): Promise<void> {
   // spiLockButton_Click
   return this.runOperation(async () => {
-    if (this.slimCommandsRadioButton.Checked === true) {
-      // Phase 11 (Slim): ToggleSpiLockSlim.
-    } else await this.ToggleSpiLock();
+    if (this.slimCommandsRadioButton.Checked === true) await this.ToggleSpiLockSlim();
+    else await this.ToggleSpiLock();
   });
 };
 
@@ -1015,12 +998,21 @@ Form1.prototype.ToggleSpiLock = async function (this: Form1): Promise<void> {
   let count = 0;
   this.Cursor = Cursors.WaitCursor;
   if (this.spiLockButton.Text === '0x00') {
+    // JungleFlasherWeb change (the user, 2026-12-13): the box's first lines name the drive PCBs the lock is for
+    // and when it is needed (the original's: "This Lock is intended for:", the Xecuter DG-16D4S unlocked PCB and
+    // Pro install kit), and Cancel is its default button (the original's is OK).
     const answer = await MessageBox.Show(
-      'This Lock is intended for:' +
+      'This Lock is only for aftermarket drive PCBs:' +
         '\r\n' +
-        ' - XECUTER DG-16D4S UNLOCKED PCB' +
+        ' - Unlockable DG-16D4S' +
         '\r\n' +
-        ' - XECUTER DG-16D4S PRO INSTALL KIT' +
+        ' - LTU' +
+        '\r\n' +
+        ' - LTU2' +
+        '\r\n\r\n' +
+        'Unlocked drives are fully functional on both retail and modified systems.' +
+        '\r\n' +
+        'The lock is only required to minimize chances of a ban on retail.' +
         '\r\n\r\n' +
         'You should not attempt to lock a Phat Lite-on.' +
         '\r\n' +
@@ -1032,6 +1024,7 @@ Form1.prototype.ToggleSpiLock = async function (this: Form1): Promise<void> {
       'SPi Lock',
       MessageBoxButtons.OKCancel,
       MessageBoxIcon.Hand,
+      MessageBoxDefaultButton.Button2,
     );
     if (answer === DialogResult.Cancel) {
       this.Cursor = Cursors.Arrow;
@@ -1107,11 +1100,9 @@ Form1.prototype.mtkWriteFlashButton_Click = function (this: Form1): Promise<void
 
 Form1.prototype.WriteDriveFlash = async function (this: Form1): Promise<void> {
   // WriteDriveFlash
-  if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): WriteSlimFirmware.
-  } else if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim2): WriteSlim2Firmware.
-  } else await this.WriteFlashByStatus();
+  if (this.slimCommandsRadioButton.Checked === true) await this.WriteSlimFirmware();
+  else if (this.slim2CommandsRadioButton.Checked === true) await this.WriteSlim2Firmware();
+  else await this.WriteFlashByStatus();
 };
 
 Form1.prototype.WriteFlashByStatus = async function (this: Form1): Promise<void> {
@@ -1355,10 +1346,26 @@ Form1.prototype.ForceWriteFirmwareFromFile = async function (this: Form1): Promi
       this.ck3cpLine1 = 'Write verified !';
       this.ck3cpLine2 = 'OK';
     } else if (this.slimCommandsRadioButton.Checked === true) {
-      // Phase 11 (Slim): EraseSlimSpiFlashChip, "Writing target buffer to flash", WriteSlimSpiFlashChip.
+      if ((await this.EraseSlimSpiFlashChip()) === 0) {
+        this.Cursor = Cursors.Arrow;
+        return;
+      }
+      this.logTextBox.AppendText('Writing target buffer to flash' + '\r\n');
+      if ((await this.WriteSlimSpiFlashChip()) === 1) {
+        this.Cursor = Cursors.Arrow;
+        return;
+      }
       this.Cursor = Cursors.Arrow;
     } else {
-      // Phase 11 (Slim2): EraseSlim2SpiFlashChip, "Writing target buffer to flash", WriteSlim2SpiFlashChip.
+      if ((await this.EraseSlim2SpiFlashChip()) === 0) {
+        this.Cursor = Cursors.Arrow;
+        return;
+      }
+      this.logTextBox.AppendText('Writing target buffer to flash' + '\r\n');
+      if ((await this.WriteSlim2SpiFlashChip()) === 1) {
+        this.Cursor = Cursors.Arrow;
+        return;
+      }
       this.Cursor = Cursors.Arrow;
     }
   } else {
@@ -1458,48 +1465,43 @@ Form1.prototype.AutoFlashLiteOnPhat = async function (this: Form1): Promise<void
 
 Form1.prototype.SendVendorIntroForModel = async function (this: Form1): Promise<number> {
   // SendVendorIntroForModel
-  let result = 0;
+  let result: number;
   if (this.phatCommandsRadioButton.Checked === true) result = await this.SendPhatVendorIntro();
-  else if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): result = SendSlimVendorIntro.
-  } else {
-    // Phase 11 (Slim2): result = SendSlim2VendorIntro.
-  }
+  else if (this.slimCommandsRadioButton.Checked === true) result = await this.SendSlimVendorIntro();
+  else result = await this.SendSlim2VendorIntro();
   return result;
 };
 
 Form1.prototype.SendVendorOutroForModel = async function (this: Form1): Promise<number> {
   // SendVendorOutroForModel
-  let result = 0;
-  if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): result = SendSlimVendorOutro.
-  }
+  let result: number;
+  // The first result is overwritten by the second if's, as in the original (bug 8).
+  // eslint-disable-next-line no-useless-assignment
+  if (this.slimCommandsRadioButton.Checked === true) result = await this.SendSlimVendorOutro();
   // The original's `else` belongs to this second `if`: with Slim selected, the Phat outro is sent as well
   // (docs/PLAN.md, bug 8: kept).
-  if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim2): result = SendSlim2VendorOutro.
-  } else result = await this.SendPhatVendorOutro();
+  if (this.slim2CommandsRadioButton.Checked === true) result = await this.SendSlim2VendorOutro();
+  else result = await this.SendPhatVendorOutro();
   return result;
 };
 
 Form1.prototype.ReadSpiFlashChipForModel = async function (this: Form1): Promise<number> {
   // ReadSpiFlashChipForModel
-  let result = 0;
-  if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): result = ReadSlimSpiFlashChip.
-  }
+  let result: number;
+  // The first result is overwritten by the second if's, as in the original (bug 8).
+  // eslint-disable-next-line no-useless-assignment
+  if (this.slimCommandsRadioButton.Checked === true) result = await this.ReadSlimSpiFlashChip();
   // The original's `else` belongs to this second `if`: with Slim selected, the Phat read runs as well
   // (docs/PLAN.md, bug 8: kept).
-  if (this.slim2CommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim2): result = ReadSlim2SpiFlashChip.
-  } else result = await this.ReadPhatSpiFlashChip();
+  if (this.slim2CommandsRadioButton.Checked === true) result = await this.ReadSlim2SpiFlashChip();
+  else result = await this.ReadPhatSpiFlashChip();
   return result;
 };
 
 Form1.prototype.SendSpiWriteEnableForModel = async function (this: Form1): Promise<number> {
   // SendSpiWriteEnableForModel
   if (this.slimCommandsRadioButton.Checked === true) {
-    // Phase 11 (Slim): if (SendSlimSpiWriteEnable() == 1) return 1;
+    if ((await this.SendSlimSpiWriteEnable()) === 1) return 1;
   } else {
     if ((await this.SendPhatSpiWriteEnable()) === 1) return 1;
   }

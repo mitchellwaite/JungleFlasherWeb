@@ -45,7 +45,7 @@ only through USB adapters with register-level ("PortIO mode") access, the Xecute
 ```
 src/
   main.ts            startup: API checks, ?mock= (the simulator), Form1
-  time.ts            sleep (Sleep) and timeGetTime
+  time.ts            sleep (Sleep), timeGetTime and Beep (through Web Audio)
   forms/             the WinForms-like runtime: Control, Button, Label, TextBox, CheckBox, RadioButton,
                      GroupBox, TabControl, ComboBox, ListBox, PictureBox, LinkLabel, DataGrid,
                      ContextMenu, ToolTip, Form (modal dialogs), MessageBox, Application.DoEvents
@@ -61,17 +61,22 @@ src/
                      repair), firmware.ts (FirmwareTool 32), keys.ts (Verify Key, the key database), keydb.ts
                      (the Key DataBase Viewer's menu items and button), jobs.ts (Job History, Load Last File,
                      Open Job Folder, Ctrl+F12's text view), serial.ts (RepairSourceSerial), kreon.ts (Kreon
-                     images), keycr.ts (Key C/R, ReadKeyFromModePage25); index.ts loads them all. Later
-                     vendors get modules of their own beside phat.ts, benq.ts and samsung.ts
+                     images), keycr.ts (Key C/R, ReadKeyFromModePage25), slim.ts (the Lite-On slims'
+                     vendor layer, D4S and D5S), slimsecure.ts (their unlock passwords, secure channel and
+                     key challenge), slimflash.ts (Slim Unlock, the D4S online dump and write), slimkey.ts
+                     (SlimKey), slimfw.ts (FirmwareTool 32's slim key sectors); index.ts loads them all.
+                     Later vendors get modules of their own beside phat.ts, slim.ts, benq.ts and samsung.ts
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
                      over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver
                      requests, the CK3i's Portio* IOCTLs), sim/ (the simulated adapter, drives and kits)
   ata/               ata.ts: ata.cpp (register access, ATA and ATAPI PIO commands, its USB layer)
   firmware/          slot.ts (FirmwareSlot, the 0x958-byte record), the signatures, the genuine-firmware
-                     hashes, the LT-Plus lookup, LTU keys, memcmp/memcpy and paths for ported code
+                     hashes, the LT-Plus lookup, LTU keys, the slim key sector's cipher and drive hashes,
+                     memcmp/memcpy and paths for ported code
   crypto/            aes.ts (crypto.cpp and the CBC wrappers), md5.ts (md5.cpp), hitachi.ts (Form1.cpp's
-                     Hitachi firmware cipher, which also encrypts the BenQ unlock's blocks)
+                     Hitachi firmware cipher, which also encrypts the BenQ unlock's blocks), slim.ts (the
+                     slims' passwords and secure channel, shared by the app and the simulator)
   storage/           registry.ts (the registry: settings in localStorage), keydb.ts (the key database,
                      HKCU\JF_KeyDB, in memory and IndexedDB), folders.ts (the working folder and job
                      folders, and the key database's paths under it)
@@ -153,6 +158,10 @@ docs/PLAN.md         the plan and its status
   their values. The code needs them and has them, in `src/`, copied from the decompilation.
 - Real drives: erase and write can brick a drive. Never run an erase or write against real hardware
   unless the user asks for that run and is present; read-only steps (identify, flash ID, read) first.
+- When a hardware test or run is finished, put the CK3i back in manual mode: Kit Functions off
+  (unticking `kitFunctionsCheckBox` runs `DisableCk3i`, "CK3i: Disabled"), which switches the drive off and
+  hands its power back to the kit's own controls. `stop()` in `tests/hardware/support.ts` does it for every
+  hardware test, whatever happened before; after anything else that turned Kit Functions on, do it yourself.
 - The adapter's release commands (`01`, `05`, `07`) hand the drive to Windows as a USB mass-storage
   device, which a browser can't reach. Send `01` only when the user disconnects the adapter or closes
   the page, never `05` or `07`; there is no WinAPI mode, so the Hitachi tab's Use Port I/O is always

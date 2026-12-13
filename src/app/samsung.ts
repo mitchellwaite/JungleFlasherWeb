@@ -358,9 +358,8 @@ Form1.prototype.targetWriteKeyMenuItem_Click = function (this: Form1): Promise<v
 
 Form1.prototype.WriteDriveKey = async function (this: Form1): Promise<void> {
   // WriteDriveKey
-  if (this.keyDriveModelLabel.Text.startsWith('DG-16D5S')) {
-    // Phase 11 (Slim2): WriteDriveKeySlim2.
-  } else await this.WriteDriveKeyDefault();
+  if (this.keyDriveModelLabel.Text.startsWith('DG-16D5S')) await this.WriteDriveKeySlim2();
+  else await this.WriteDriveKeyDefault();
 };
 
 Form1.prototype.WriteDriveKeyDefault = async function (this: Form1): Promise<void> {

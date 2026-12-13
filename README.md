@@ -46,8 +46,16 @@ The key database and the rest of FirmwareTool 32 are in (phase 8): the Key DataB
 Job History, Open Job File, and the CSV export and import in desktop JungleFlasher's format), the Source key's
 and the Key DB menu's items (Load Last File, Open Job Folder, Job History, Ctrl+F10, and Ctrl+F12's text
 view), Update Serial Info for a Lite-On dummy's barcodes, Kreon images, and Load RGH Exports (Key C/R) for an
-LTU or LTU2 Target, whose drive steps on the slims wait for phase 11. Then comes Hitachi; the Lite-On slims
-(DG-16D4S, DG-16D5S, LTU, LTU2) are parked as a phase of their own (phase 11).
+LTU or LTU2 Target, whose drive steps on the slims wait for phase 11. Then comes Hitachi.
+
+The Lite-On slims are in (phase 11): the DG-16D4S and DG-16D5S on MTK Flash 32 (the Slim Unlock button, intro,
+flash ID, read, erase, write, the SPI lock, the D4S's online dump), SlimKey on DVDKey 32, FirmwareTool 32's
+slim, LTU and LTU2 images, and Key C/R's slim steps. They run on the simulator (`?mock=liteon-slim`,
+`?mock=liteon-slim2-ltu2` and others). On real slims (read-only; nothing has been written to a slim yet): on a locked
+stock DG-16D4S 0225, SlimKey, the vendor intro, the SPI status and the outro work, and on a DG-16D5S 1532 PCB,
+Key C/R builds an LTU2 image from the console's Key.bin and C-R.bin with the drive's RAM data; an LTU2 drive whose
+controller is a phat's is read in Phat mode (the drive off for the Intro, switched on during its retry), and its
+dump holds the console's key.
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from

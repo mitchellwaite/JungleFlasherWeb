@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Form1 } from '../../src/app/index';
 import { KeyCR } from '../../src/dialogs/keyCr';
 import { DecodeLtuKey } from '../../src/firmware/ltu';
-import { DialogResult } from '../../src/forms/core';
+import { Cursors, DialogResult } from '../../src/forms/core';
 import { Form } from '../../src/forms/form';
 import {
   ltu2Sig1175_d,
@@ -16,7 +16,14 @@ import {
   ltu2Xor3_j,
   ltuSig1175_kb,
 } from '../../src/generated/data/form1_data';
-import { SIM_PHAT_KEY } from '../../src/usb/sim';
+import { SIM_PHAT_KEY, type SimX360Device } from '../../src/usb/sim';
+import {
+  SIM_OTHER_SLIM_KEY,
+  SIM_SLIM2_KEY,
+  SIM_SLIM_KEY,
+  type SimSlimSecure,
+} from '../../src/usb/sim/slimsecure';
+import { SIM_SLIM_BARCODE } from '../../src/usb/sim/slimimage';
 import { FakeFile } from './fakeFolder';
 import { filler, fileOf, KEY_SCATTER, patternKey, signatureImage } from './firmwareImages';
 import { startForm } from './helpers';
@@ -301,21 +308,179 @@ describe("the Target menu's Key C/R on the simulated phat", () => {
     expect(same(form.slotData[1]!.image, before)).toBe(true);
     expect(picker.saveCalls.length).toBe(1);
   });
+});
 
-  it("a slim drive's RAM blocks are phase 11: the branch stops, logging and saving nothing more", async () => {
-    const form = await withTarget(ltu2Target(), 7);
-    form.keyDriveModelLabel.Text = 'DG-16D4S        ';
-    await run(form);
-    expect(form.logTextBox.Text).not.toContain('Grabbing RAM data');
-    expect(form.logTextBox.Text.split('re-parseing file').length).toBe(2);
-    expect(picker.saveCalls).toEqual([]);
+describe("the Target menu's Key C/R on the simulated slims", () => {
+  /** A form on a slim drive with `image` as the Target; the drive's secure side is what the RAM blocks come from. */
+  async function onSlim(
+    profile: string,
+    image: Uint8Array,
+    type: number,
+  ): Promise<{ form: Form1; sim: SimSlimSecure }> {
+    const { form, mock } = await startForm('mock=' + profile);
+    const sim = (mock.adapters[0] as SimX360Device).drive.slimSecure!;
+    expect(sim).toBeTruthy();
+    expect(await form.LoadFirmwareBuffer('Target.bin', 1, image)).toBe(1);
+    expect(form.slotPointers[1]!.type).toBe(type);
+    form.logTextBox.Text = '';
+    return { form, sim };
+  }
+
+  const ltuTarget = (): Uint8Array =>
+    signatureImage({ signature: ltuSig1175_kb, signatureOffset: 0x14000, marker: false, seed: 3 });
+  const ltu2Target = (): Uint8Array => signatureImage({ signature: ltu2Sig1175_d, seed: 3 });
+
+  /** Runs the menu item with a Key.bin of `key`; resolves with the Target as saved ("Out.bin"), null if not saved. */
+  async function run(form: Form1, key: Uint8Array): Promise<Uint8Array | null> {
+    const saved = new FakeFile('Out.bin', new Uint8Array(0));
+    picker.save = saved;
+    const { dialog, closed } = await openDialog(form);
+    await pick(dialog, 'key', fileOf(key, 'Key.bin'));
+    await pick(dialog, 'cr', crFile());
+    dialog.okButton.PerformClick();
+    await closed;
+    return saved.written;
+  }
+
+  /** The block (area, sector, offset) the drive answers. */
+  const block = (sim: SimSlimSecure, a: number, b: number, c: number): Uint8Array => sim.blockSource(a, b, c);
+
+  /** The log's RAM grab: its line, then a "." for each of `n` blocks, the last one with the line's end. */
+  const grabLog = (n: number): string => 'Grabbing RAM data \r\n' + '.'.repeat(n - 1) + '.\r\n';
+
+  /** The DG-16D4S's blocks (the same for both Target types) in `out`, at 0x1FF00. */
+  function expectD4sBlocks(sim: SimSlimSecure, out: Uint8Array): void {
+    const expected = new Uint8Array(0x50);
+    expected.set(block(sim, 2, 0xb5, 0x60), 0x00);
+    expected.set(block(sim, 2, 0xb5, 0x70).subarray(0, 4), 0x10);
+    expected.fill(0, 0x11, 0x14);
+    expected.fill(0xff, 0x14, 0x18);
+    expected.set(block(sim, 3, 8, 0xee).subarray(0, 8), 0x18);
+    expected.set(block(sim, 3, 8, 0xf6), 0x20);
+    expected.set(block(sim, 3, 9, 6), 0x30);
+    expected.set(block(sim, 3, 9, 0x16), 0x40);
+    expect(same(out.subarray(0x1ff00, 0x1ff50), expected)).toBe(true);
+  }
+
+  it('a DG-16D4S, LTU2 Target: the six RAM blocks go into 0x1FF00 to 0x1FF50, each with its "." in the log', async () => {
+    const { form, sim } = await onSlim('liteon-slim', ltu2Target(), 7);
+    const out = (await run(form, SIM_SLIM_KEY))!;
+    expect(form.logTextBox.Text).toContain(grabLog(6));
+    expect(form.logTextBox.Text).not.toContain('Key Verification Failed');
+    expect(out.length).toBe(0x40000);
+    expectD4sBlocks(sim, out);
+    expect(sim.secureLog.map((l) => [l.a, l.b, l.c])).toEqual([
+      [2, 0xb5, 0x60],
+      [2, 0xb5, 0x70],
+      [3, 8, 0xee],
+      [3, 8, 0xf6],
+      [3, 9, 6],
+      [3, 9, 0x16],
+    ]);
+    // The reparse after the dialog, the one after the grab, and the save after them.
+    expect(form.logTextBox.Text.split('re-parseing file').length).toBe(3);
+    expect(form.logTextBox.Text).toContain('Target f/w saved as: Out.bin');
+    expect(form.Cursor).toBe(Cursors.Arrow);
   });
 
-  it('a DG-16D5S fails the key check until phase 11 (VerifySlimDriveKey)', async () => {
-    const form = await withTarget(ltu2Target(), 7, 'liteon-slim2');
-    await run(form);
-    expect(form.logTextBox.Text).toContain('Key Verification Failed !! \r\n');
+  it('a DG-16D4S, LTU Target: the same blocks into 0x1FF00 (the original does not use the LTU offset here)', async () => {
+    const { form, sim } = await onSlim('liteon-slim', ltuTarget(), 6);
+    const out = (await run(form, SIM_SLIM_KEY))!;
+    expect(form.logTextBox.Text).toContain(grabLog(6));
+    expectD4sBlocks(sim, out);
+  });
+
+  it('a DG-16D5S, LTU2 Target: its six blocks into 0x1FF00 to 0x1FF50 (the 3,8,0xD0 block from its byte 8)', async () => {
+    const { form, sim } = await onSlim('liteon-slim2', ltu2Target(), 7);
+    const out = (await run(form, SIM_SLIM2_KEY))!;
+    expect(form.logTextBox.Text).toContain(grabLog(6));
+    const at = (offset: number, a: number, b: number, c: number, length = 16, from = 0): void => {
+      expect(
+        same(out.subarray(offset, offset + length), block(sim, a, b, c).subarray(from, from + length)),
+      ).toBe(true);
+    };
+    at(0x1ff00, 2, 0xb4, 0x60);
+    at(0x1ff10, 2, 0xb4, 0x70, 4);
+    at(0x1ff18, 3, 8, 0xd0, 8, 8);
+    at(0x1ff20, 3, 8, 0xe0);
+    at(0x1ff30, 3, 8, 0xf0);
+    at(0x1ff40, 3, 9, 0);
+    expect(sim.secureLog.map((l) => [l.a, l.b, l.c])).toEqual([
+      [2, 0xb4, 0x60],
+      [2, 0xb4, 0x70],
+      [3, 8, 0xd0],
+      [3, 8, 0xe0],
+      [3, 8, 0xf0],
+      [3, 9, 0],
+    ]);
+    expect(form.logTextBox.Text).toContain('Target f/w saved as: Out.bin');
+  });
+
+  it('a DG-16D5S, LTU Target: fifteen blocks into 0x3FF00 to 0x3FFF0 (0x3FF70 and 0x3FFE0 are skipped)', async () => {
+    const { form, sim } = await onSlim('liteon-slim2', ltuTarget(), 6);
+    const out = (await run(form, SIM_SLIM2_KEY))!;
+    expect(form.logTextBox.Text).toContain(grabLog(15));
+    const at = (offset: number, a: number, b: number, c: number, length = 16, from = 0): void => {
+      expect(
+        same(out.subarray(offset, offset + length), block(sim, a, b, c).subarray(from, from + length)),
+      ).toBe(true);
+    };
+    at(0x3ff00, 2, 0xb4, 0x60);
+    at(0x3ff10, 2, 0xb4, 0x70, 4);
+    at(0x3ff18, 3, 8, 0xd0, 8, 8);
+    at(0x3ff20, 3, 8, 0xe0);
+    at(0x3ff30, 3, 8, 0xf0);
+    at(0x3ff40, 3, 9, 0x00);
+    at(0x3ff50, 3, 9, 0x10);
+    at(0x3ff60, 3, 9, 0x20);
+    at(0x3ff80, 3, 9, 0x30);
+    at(0x3ff90, 3, 9, 0x40);
+    at(0x3ffa0, 3, 9, 0x50);
+    at(0x3ffb0, 3, 9, 0x60);
+    at(0x3ffc0, 3, 9, 0x70);
+    at(0x3ffd0, 3, 9, 0x80);
+    at(0x3fff0, 3, 9, 0x90);
+    expect(sim.secureLog).toHaveLength(15);
+  });
+
+  it('a DL10N, LTU2 Target: the serial (the INQUIRY barcode) goes into 0x1FF00, with no "Grabbing RAM data"', async () => {
+    const { form, sim } = await onSlim('liteon-dl10n', ltu2Target(), 7);
+    const out = (await run(form, SIM_SLIM_KEY))!;
+    expect(form.logTextBox.Text).not.toContain('Grabbing RAM data');
+    expect(String.fromCharCode(...out.subarray(0x1ff00, 0x1ff14))).toBe(SIM_SLIM_BARCODE.padEnd(20, ' '));
+    expect(sim.secureLog).toEqual([]);
+    expect(form.logTextBox.Text).toContain('Target f/w saved as: Out.bin');
+  });
+
+  it('a DL10N, LTU Target: the key at 0x3FFF0 and the serial at 0x3FF00', async () => {
+    const { form } = await onSlim('liteon-dl10n', ltuTarget(), 6);
+    const out = (await run(form, SIM_SLIM_KEY))!;
+    expect(String.fromCharCode(...out.subarray(0x3ff00, 0x3ff14))).toBe(SIM_SLIM_BARCODE.padEnd(20, ' '));
+    expect(same(out.subarray(0x3fff0, 0x40000), SIM_SLIM_KEY)).toBe(true);
+  });
+
+  it('a key the slim does not hold: "Key Verification Failed !!", no RAM blocks, and the Target is saved', async () => {
+    const { form, sim } = await onSlim('liteon-slim', ltu2Target(), 7);
+    await run(form, SIM_OTHER_SLIM_KEY);
+    expect(form.logTextBox.Text).toContain(
+      'Key Verification Failed !! \r\nAdditional extracts not completed. \r\n',
+    );
+    expect(form.logTextBox.Text).not.toContain('Grabbing RAM data');
+    expect(sim.secureLog).toEqual([]);
     expect(picker.saveCalls.length).toBe(1);
+  });
+
+  it('a failed block read ends the operation as its return does: no reparse, nothing is saved', async () => {
+    const { form } = await onSlim('liteon-slim', ltu2Target(), 7);
+    let reads = 0;
+    form.ReadDriveBlockSecure = () => Promise.resolve(++reads < 3 ? 1 : 0);
+    const out = await run(form, SIM_SLIM_KEY);
+    expect(out).toBeNull();
+    expect(picker.saveCalls).toEqual([]);
+    expect(form.logTextBox.Text).toContain('Grabbing RAM data \r\n..');
+    expect(form.logTextBox.Text).not.toContain('...');
+    expect(form.logTextBox.Text.split('re-parseing file').length).toBe(2);
+    // (The original leaves the wait cursor on; runOperation puts the arrow back whenever an operation ends.)
   });
 });
 
@@ -328,7 +493,7 @@ describe('ReadKeyFromModePage25', () => {
   });
 
   it('is 0 for a drive that answers the command with an error', async () => {
-    const { form } = await startForm('mock=liteon-slim2');
+    const { form } = await startForm('mock=hitachi');
     const key = new Uint8Array(16).fill(7);
     expect(await form.ReadKeyFromModePage25(key)).toBe(0);
     expect(key.every((b) => b === 7)).toBe(true);

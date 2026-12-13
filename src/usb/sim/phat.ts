@@ -48,6 +48,27 @@
 //   WriteParallelFlashByte and ReadParallelFlashByte put it; 0x81 leaves vendor mode. The flash decodes the JEDEC
 //   command cycles itself.
 // - It answers the key challenge (MODE SELECT page 0x3B) as the phat does, with its own key.
+//
+// And the simulated Lite-On slims, the DG-16D4S (`model: 'slim'`) and the DG-16D5S (`model: 'slim2'`), phase 11.
+// MediaTek drives too, with an SPI flash behind the same engine. All sim's choice, from what SendSlimVendorIntro,
+// SendSlim2VendorIntro, the *Slim*VendorByte and *Slim*SpiCommand primitives and the Usb*Slim* packets send and
+// expect:
+// - The vendor intro is command 0x89 with LBA low 0xD9 (the slim's; the D5S's own is 0x8D with LBA low 0x79, and
+//   it takes the slim's too: SendIntroDeviceIdSlim2 sends SendSlimVendorIntro first). It is taken only when the
+//   drive is unlocked (`unlocked` in the options, or unlock(): the unlock is an ATAPI password exchange that
+//   another part of the simulator does, and it calls unlock()) or its flash is blank (the boot ROM takes it at
+//   once). Until the power is cycled it then answers 0x72. A locked drive leaves the intro to its ATA layer, which
+//   refuses it.
+// - In vendor mode (0x72) register 7 is the vendor command, the registers as the phat's: the byte's address in LBA
+//   mid and high, the byte in LBA low. The slim's commands: 0x68 write a byte, 0x91 read one, 0x1B run an SPI
+//   transaction, 0xF0 leave vendor mode; the D5S's: 0x52, 0x1F, 0xC2 and 0xBE. The vendor address space and the
+//   SPI engine are the phat's (the transaction's lengths too: features + count * 256 out, mid + high * 256 in).
+//   The phat's own commands (0, 1, 4, 5, 0x81) are not understood.
+// - The key block (the adapter's 0x94, ReadSlimDriveKey) is 256 bytes with the drive key XOR its index at 117.
+//   The key is a synthetic pattern (SIM_SLIM_KEY, SIM_SLIM2_KEY), or, in a drive with the slim's ATAPI side
+//   (slimsecure.ts), the key that side holds; a correct unlock password there calls unlock(). No key challenge here
+//   (slimsecure.ts has the slims' own).
+// - The flash starts with the image initialSlimImage() gives (a D4S's is a synthetic stock 9504) or the profile's.
 
 import { AesDecryptCbcBlock, AesEncryptCbcBlock } from '../../crypto/aes';
 import { DecryptHitachiFirmware } from '../../crypto/hitachi';
@@ -62,11 +83,18 @@ import {
   samsungImageRuns,
   samsungKeyRecord,
 } from './samsungimage';
+import { SIM_SLIM2_KEY, SIM_SLIM_BARCODE, SIM_SLIM_KEY, slimImage } from './slimimage';
 import { SimSpiFlash, type SpiFlashOptions } from './spiflash';
+import { timeGetTime } from '../../time';
 
 export interface PhatOptions {
-  /** A Lite-On phat (the default), a BenQ VAD6038 or a Samsung TS-H943 (see the file's header). */
-  model?: 'liteon' | 'benq' | 'samsung';
+  /**
+   * A Lite-On phat (the default), a BenQ VAD6038, a Samsung TS-H943, or a Lite-On slim DG-16D4S ('slim') or
+   * DG-16D5S ('slim2') (see the file's header).
+   */
+  model?: 'liteon' | 'benq' | 'samsung' | 'slim' | 'slim2';
+  /** A slim: the unlock is done at power-on, so the vendor intro is taken (see the file's header). Default false. */
+  unlocked?: boolean;
   /** The flash chip: its ID, timing and faults. */
   flash?: SpiFlashOptions;
   /** A Samsung's parallel flash chip: its ID and faults. */
@@ -79,6 +107,12 @@ export interface PhatOptions {
   image?: Uint8Array | 'blank';
   /** The firmware answers the vendor intro with 0x72 (an iXtreme or LT-Plus drive). Default false (a stock drive: 0x52). */
   firmwareAcceptsIntro?: boolean;
+  /**
+   * A Lite-On phat whose firmware runs takes the vendor intro only this long (ms) after its power comes on; later
+   * the firmware's ATA layer refuses it (status 0x51), as the user's LTU2 drive does (a phat-type controller,
+   * 2026-12-13: the intro is taken only when it is being sent as the drive powers up). Default none: any time.
+   */
+  introWindowMs?: number;
   /** The first N vendor intros are ignored, as when it wasn't sent in the drive's window after power-on. Default 0. */
   introRefusals?: number;
   /** The first status read after the first intro from boot ROM after each power-up reads this (0xF2), then 0x72. Default none. */
@@ -164,8 +198,36 @@ export function exploitKeyData(key: Uint8Array, inquiry57: number): Uint8Array {
   return data;
 }
 
+export { SIM_SLIM_KEY };
+
+/** The slim's vendor commands (register 7 in vendor mode): write a byte, read a byte, run an SPI transaction, leave. */
+const SLIM_COMMANDS = { write: 0x68, read: 0x91, exec: 0x1b, leave: 0xf0 } as const;
+const SLIM2_COMMANDS = { write: 0x52, read: 0x1f, exec: 0xc2, leave: 0xbe } as const;
+
+/**
+ * The flash image a simulated slim starts with, never a real image: a DG-16D4S's is slimimage.ts's synthetic stock
+ * 9504 with the drive's key and barcode. A stock DG-16D5S's firmware is not one JungleFlasher parses (it knows the
+ * D5S only as LTU and LTU2), so its flash is a placeholder: a marker, then filler. A profile can give its own
+ * image (PhatOptions.image), as `liteon-slim2-ltu2` does.
+ */
+export function initialSlimImage(model: 'slim' | 'slim2'): Uint8Array {
+  if (model === 'slim') return slimImage({ kind: 'stock9504', key: SIM_SLIM_KEY, serial: SIM_SLIM_BARCODE });
+  const image = Uint8Array.from({ length: 0x40000 }, (_, i) => (i * 7 + (i >> 8) + 3) & 0xff);
+  const marker = 'SIM DG-16D5S PLACEHOLDER';
+  for (let i = 0; i < marker.length; i++) image[i] = marker.charCodeAt(i);
+  return image;
+}
+
+/** A slim's firmware runs when its flash isn't blank (its first bytes aren't all 0xFF). */
+export function slimImageRuns(data: Uint8Array): boolean {
+  return data.subarray(0, 64).some((b) => b !== 0xff);
+}
+
+/** The packet families the adapter speaks (adapter.ts): the phat's (also the BenQ's and Samsung's), the slim's, the D5S's. */
+export type PacketFamily = 'phat' | 'slim' | 'slim2';
+
 export class SimPhat {
-  readonly model: 'liteon' | 'benq' | 'samsung';
+  readonly model: 'liteon' | 'benq' | 'samsung' | 'slim' | 'slim2';
   /** The status of the flash's vendor mode: SPI mode's 0x72, a BenQ's 0x73, a Samsung's parallel 0x70. */
   readonly spiStatus: number;
   /** The SPI flash chip (a Samsung has one too, blank and unused: its flash is `parallel`). */
@@ -191,12 +253,17 @@ export class SimPhat {
   private words: number[] = [];
   private keyBlockData: Uint8Array = new Uint8Array(256);
   private firstIntroPending = true;
+  /** PhatOptions.introWindowMs, and when the power last came on (timeGetTime). */
+  private readonly introWindowMs: number | undefined;
+  private poweredAt = timeGetTime();
   /** The last MODE SELECT page 0x3B request authenticated, and its IV. */
   private authenticated = false;
   private challengeIv = new Uint8Array(16);
   /** A BenQ: the unlock's blocks received in order so far, and whether all were (until the power is cycled). */
   private unlockProgress = 0;
   private unlocked = false;
+  /** A slim's `unlocked` option: what a power cycle leaves `unlocked` at. */
+  private readonly unlockedAtPowerOn: boolean;
   /** A Samsung: a MODE SELECT FB 30 with a blank key came, so the next one writes its key. */
   private keyWriteArmed = false;
 
@@ -217,7 +284,9 @@ export class SimPhat {
         ? buildBenqImage()
         : this.model === 'samsung'
           ? buildSamsungImage()
-          : buildPhatImage();
+          : this.model === 'slim' || this.model === 'slim2'
+            ? initialSlimImage(this.model)
+            : buildPhatImage();
     const image = options.image === 'blank' ? undefined : (options.image ?? built());
     if (this.model === 'samsung') {
       this.parallel = new SimParallelFlash(options.parallel, image);
@@ -227,9 +296,38 @@ export class SimPhat {
       this.flash = new SimSpiFlash(options.flash, image);
     }
     this.firmwareAcceptsIntro = options.firmwareAcceptsIntro ?? false;
+    this.introWindowMs = options.introWindowMs;
     this.introRefusals = options.introRefusals ?? 0;
     this.firstIntroStatus = options.firstIntroStatus;
     this.exploitable = options.exploitable ?? false;
+    this.unlockedAtPowerOn = this.isSlim && (options.unlocked ?? false);
+    this.unlocked = this.unlockedAtPowerOn;
+  }
+
+  /**
+   * A slim's drive key (the key block, `key`): the model's synthetic pattern, or, in a drive with the slim's ATAPI
+   * side (drive.ts), the key that side holds, which a Slim2 key write changes.
+   */
+  slimKey: () => Uint8Array = () => (this.model === 'slim2' ? SIM_SLIM2_KEY : SIM_SLIM_KEY);
+
+  /** A DG-16D4S or a DG-16D5S. */
+  get isSlim(): boolean {
+    return this.model === 'slim' || this.model === 'slim2';
+  }
+
+  /** Whether the drive answers the adapter's packets of this family (a vendor command of another family means nothing to it). */
+  speaks(family: PacketFamily): boolean {
+    if (this.model === 'slim') return family === 'slim';
+    if (this.model === 'slim2') return family === 'slim2';
+    return family === 'phat';
+  }
+
+  /**
+   * A slim: the unlock's password exchange was accepted, so the vendor intro is taken until the power is cycled. The
+   * simulated ATAPI unlock calls this.
+   */
+  unlock(): void {
+    if (this.isSlim) this.unlocked = true;
   }
 
   /** The drive is in vendor mode (status 0x72, 0x73, 0x70 or 0x52). */
@@ -240,10 +338,11 @@ export class SimPhat {
   /** The drive's firmware runs: its flash isn't blank (otherwise only the boot ROM answers, and only the vendor intro). */
   get runs(): boolean {
     if (this.parallel) return samsungImageRuns(this.parallel.data);
+    if (this.isSlim) return slimImageRuns(this.flash.data);
     return this.model === 'benq' ? benqImageRuns(this.flash.data) : phatImageRuns(this.flash.data);
   }
 
-  /** A BenQ has been sent the whole unlock, or a Samsung a key, since its power came on. */
+  /** A BenQ has been sent the whole unlock, a Samsung a key, or a slim its password, since its power came on. */
   get isUnlocked(): boolean {
     return this.unlocked;
   }
@@ -251,6 +350,7 @@ export class SimPhat {
   /** The drive key in the flash, as ParseFirmwareImage reads it from an image, or null if there is none. */
   get key(): Uint8Array | null {
     if (this.parallel) return readSamsungImageKey(this.parallel.data);
+    if (this.isSlim) return this.slimKey();
     return this.model === 'benq' ? readBenqImageKey(this.flash.data) : readPhatImageKey(this.flash.data);
   }
 
@@ -277,6 +377,7 @@ export class SimPhat {
    * was open when the power came on, which opens the key exploit's window.
    */
   powerCycle(trayOpen = false): void {
+    this.poweredAt = timeGetTime();
     this.exploitWindow = this.exploitable && trayOpen;
     this.a8Packets = 0;
     this.exploitArmed = false;
@@ -290,7 +391,8 @@ export class SimPhat {
     this.authenticated = false;
     this.firstIntroPending = true;
     this.unlockProgress = 0;
-    this.unlocked = false;
+    // A slim unlocked from power-on (`unlocked` in the options) stays so, as its ATAPI side does (slimsecure.ts).
+    this.unlocked = this.unlockedAtPowerOn;
     this.keyWriteArmed = false;
     this.flash.powerUp();
     this.parallel?.powerUp();
@@ -308,8 +410,16 @@ export class SimPhat {
       return true;
     }
     if (this.hung) return true;
+    if (this.isSlim) return this.slimIntro(cmd, regs.lbaLow);
     if (cmd === 0x80) {
       if (this.model === 'benq' || this.model === 'samsung') return this.unlockedIntro(regs.lbaLow);
+      // Past its window (introWindowMs) the firmware's ATA layer refuses the intro.
+      if (
+        this.runs &&
+        this.introWindowMs !== undefined &&
+        timeGetTime() - this.poweredAt > this.introWindowMs
+      )
+        return false;
       this.intro(regs.lbaLow);
       return true;
     }
@@ -362,6 +472,24 @@ export class SimPhat {
     return true;
   }
 
+  /**
+   * A slim's vendor intro (see the file's header): 0x89 with LBA low 0xD9, or a D5S's own 0x8D with 0x79. True when
+   * the drive handled the command (took the intro, or has no firmware to answer anything else).
+   */
+  private slimIntro(cmd: number, lbaLow: number): boolean {
+    const intro =
+      (cmd === 0x89 && lbaLow === 0xd9) || (this.model === 'slim2' && cmd === 0x8d && lbaLow === 0x79);
+    if (!intro) return !this.runs; // no firmware: nothing else is answered
+    if (this.runs && !this.unlocked) return false; // the ATA layer refuses it
+    if (this.introRefusals > 0) {
+      this.introRefusals--;
+      return true;
+    }
+    this.intros.push(lbaLow);
+    this.enterVendor(0x72);
+    return true;
+  }
+
   /** A BenQ: the 16 bytes of an ATAPI FD 0F 'BENQ' data-out (UnlockBenqDrive's blocks, DetectBenqDrive's probe). */
   unlockBlock(data: Uint8Array): void {
     if (this.model !== 'benq') return;
@@ -382,6 +510,19 @@ export class SimPhat {
   private vendorCommand(cmd: number, regs: PhatRegs): void {
     this.commands.push(cmd);
     const addr = regs.lbaMid | (regs.lbaHigh << 8);
+    if (this.isSlim) {
+      const set = this.model === 'slim' ? SLIM_COMMANDS : SLIM2_COMMANDS;
+      if (cmd === set.write) this.vendorWrite(addr, regs.lbaLow);
+      else if (cmd === set.read) regs.lbaLow = this.vendorRead(addr);
+      else if (cmd === set.exec) this.spiExec(regs.features, regs.count, regs.lbaMid, regs.lbaHigh);
+      // A D5S leaves on the slim's command too (sim's choice): UnlockSlim2Drive checks the Slim radio button, so the
+      // outro the host sends it after the Slim Unlock button is the slim's, as its intro was.
+      else if (cmd === set.leave || (this.model === 'slim2' && cmd === SLIM_COMMANDS.leave)) {
+        this.vendorStatus = null;
+        this.statusOnce = null;
+      }
+      return;
+    }
     if (this.parallel && (cmd === 0 || cmd === 1)) {
       // A Samsung: a byte of the flash, the bank in the device register's low bits.
       const flashAddr = addr | (((regs.device ?? 0) & 0x0f) << 16);
@@ -596,8 +737,17 @@ export class SimPhat {
     return { frame, data: this.exploitDataReady ? exploitKeyData(key, inquiry[57] ?? 0) : null };
   }
 
-  /** The key block as the drive shows it in key mode (status 0x52). */
+  /**
+   * The key block as the drive shows it in key mode (status 0x52), or a slim's (the adapter's 0x94): filler with the
+   * key XOR its index at 117, as ReadSlimDriveKey takes it.
+   */
   keyBlock(): Uint8Array {
+    if (this.isSlim) {
+      const block = Uint8Array.from({ length: 256 }, (_, i) => (i * 5 + 1) & 0xff);
+      const key = this.slimKey();
+      for (let i = 0; i < 16; i++) block[117 + i] = (key[i] ?? 0) ^ i;
+      return block;
+    }
     return this.keyBlockData.slice();
   }
 
@@ -615,7 +765,7 @@ export class SimPhat {
     }
     this.authenticated = false;
     const key = this.key;
-    if (this.model === 'benq' || !key || !this.runs || request[8] !== 0x3b) return;
+    if (this.model === 'benq' || this.isSlim || !key || !this.runs || request[8] !== 0x3b) return;
     this.challengeIv = request.slice(42, 58);
     const first = request.slice(10, 26);
     const second = request.slice(26, 42);

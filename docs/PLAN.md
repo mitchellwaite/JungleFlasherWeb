@@ -24,7 +24,7 @@ reference was its `vs2010` branch, the same program in C++/CLI, which the decomp
 | 8 | FirmwareTool 32 complete, the dialogs, the key database | done (2026-12-12): on the simulator and in the browser; Key C/R's steps on the slim drives wait for phase 11. It needs no drive of its own |
 | 9 | DVDKey 32, the rest | done but SlimKey (phase 11), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
 | 10 | Optional: Web Serial (a DVDKey32 probe on a COM port that isn't a kit's, Xtractors), offline app | not decided |
-| 11 | Lite-On slims: DG-16D4S, DG-16D5S, LTU, LTU2, SlimKey | parked (the user's decision, 2026-12-12: taken out of phase 4, after which it was next; BenQ goes first) |
+| 11 | Lite-On slims: DG-16D4S, DG-16D5S, LTU, LTU2, SlimKey | in progress (2026-12-13): done on the simulator and in the browser; on the hardware (read-only), SlimKey, the vendor intro, the SPI status and the outro pass on the user's locked stock DG-16D4S 0225, and the LTU2 Key C/R path on their DG-16D5S 1532 PCB; no slim has been written yet. Parked 2026-12-12, started 2026-12-13 |
 
 ## Decisions
 
@@ -1276,6 +1276,108 @@ The Slim2 primitives and packets, `SendSlim2VendorIntro`, `SendIntroDeviceIdSlim
 `VerifySlimDriveKey`, `DeriveSlimSessionKey`, `ComputeSlimAuthMac`, `ShiftBlockLeftOneBit`, the LTU/LTU2
 conversion in `SpoofTargetFromSource`; `DetectSlimDG16D5S`.
 
+### Where it stands (2026-12-13)
+
+**Done on the simulator and in the browser**, and the read-only path on a real DG-16D4S (below). Everything in
+11a and 11b is ported, and the Lite-On slim paths of FirmwareTool 32, DVDKey 32 and Key C/R are complete.
+
+- **The modules.** `app/slim.ts` (the vendor layer of both slims: vendor bytes, SPI, the X360USB packets, intro
+  and outro, `SendIntroDeviceIdSlim(2)`, flash ID, read, erase, write, the SPI status and lock, the 0x3E000 sector,
+  `DumpSlimFlashBanks`, `EraseFlashSlim(2)`, `WriteSlim2Firmware`), `app/slimsecure.ts` (the unlock passwords,
+  `SendBlankSlimPassword`, the secure channel's pages 0x21, 0x24 and 0x23, `VerifySlimDriveKey` and its session
+  key and MAC, `WriteDriveKeySlim2`, `ReadSlimInquiry(Serial)`), `app/slimflash.ts` (the Slim Unlock button,
+  `UnlockSlimDrive`, `UnlockSlim2Drive`, the D4S online dump `ReadFlashSlimOnline`, the D4S write
+  `WriteSlimFirmware`), `app/slimkey.ts` (SlimKey: `RunSlimKeyExtraction`, `ExtractSlimKey`,
+  `MatchSlimDriveHashes`, the Inquiry, serial and Dummy files, `ReadDriveIdentify`), `app/slimfw.ts`
+  (FirmwareTool 32's `VerifySourceKeySector*`, `VerifyExtractedKeySector*`, `DecryptKeySector*`),
+  `firmware/slimkeysector.ts` (the key sector's cipher, shared with the simulator), `firmware/slimhashes.ts`
+  (JungleFlasher's 35 drive-hash tables), `crypto/slim.ts` (the slims' secrets and the routines the host and the
+  simulated drive share). Key C/R (`app/keycr.ts`) runs its DG-16D4S, DG-16D5S and DL10N steps;
+  `VerifyDriveKey` and `WriteDriveKey` call the D5S's own; Ctrl+Shift+F9 sends `SendBlankSlimPassword` and
+  Ctrl+Shift+F11 `LockSlimSpiStatus`.
+- **The simulator.** SimPhat (`usb/sim/phat.ts`) has `model: 'slim'` and `'slim2'` (the vendor side and the SPI
+  flash, the slim packets in `adapter.ts`), and SimSlimSecure (`usb/sim/slimsecure.ts`) the ATAPI side (the
+  unlock, the secure channel, the hashes, the D5S's key challenge and key write, the online dump's `PLDS`
+  reads); `drive.ts` joins them into one drive (a correct password unlocks the vendor side; one key).
+  `slimimage.ts` builds synthetic images of every slim kind the parser knows, `slimareas.ts` the secure areas
+  SlimKey reads, `slimhashes.ts` each revision's hashes. Profiles: `liteon-slim` (D4S 9504) and its `-0225`,
+  `-0401`, `-0272`, `-1071`, `-unlocked` and `-blank` variants, `liteon-dl10n`, `liteon-slim2` (D5S 1175) and
+  its `-unlocked`, `-blank`, `-ltu2` and `-nobarcode` variants, `liteon-slim-locked`, the user's board (a
+  0225 whose SPI status reads 0x8C, which takes the vendor intro without the password and refuses the unlock
+  packet), and `liteon-ltu2-phat`, the user's LTU2 drive (a phat controller with LTU2 firmware that reports
+  DG-16D5S; the phat's intro is taken only in the first 1.5 s after the power comes on: `introWindowMs`, the sim's
+  choice, wider than the drive's). The other D4S profiles take the vendor intro only after the unlock password: the sim's choice from
+  before the hardware run, which the 0225 contradicts (for the 9504 nothing is known). Which hash group is which
+  revision is the
+  sim's choice (A 9504, B 0225, C 0401, D 0272, E 1071): the original never says.
+- **What the simulator can't reach.** The online dump's and the D4S write's "Known f/w" and "Modded sector"
+  branches compare the MD5 of the real 0x3E000 sector with JungleFlasher's constants, which synthetic data
+  can't match: the tests reach them by stubbing the MD5. The simulated drive answers the dump without the
+  online patch a real one needs.
+- **Not ported, no callers:** `WriteOnlineDumpSector`, `DeriveAndLogNewDriveKey`.
+- **The user's decisions** (2026-12-13): bugs 8 and 9 stay (open question 4), and so does 44, the online dump's
+  restore of an unfilled buffer (below).
+- **JungleFlasherWeb change:** `UnlockSlimSpiStatus`'s three tones (`Beep`, now in `time.ts`) play through Web
+  Audio; its `MessageBeep(0)` calls, the system's default sound, are dropped.
+- **JungleFlasherWeb changes, the SPI lock's warnings** (the user's, 2026-12-13): both "SPi Lock" boxes, the one
+  `ToggleSpiLock` asks with Phat or Slim2 selected and the one `ToggleSpiLockSlim` asks with Slim selected, have
+  Cancel as their default button (the original's is OK), so Enter or Space no longer locks the chip.
+  `ToggleSpiLock`'s box no longer starts with the original's "This Lock is intended for:" and the two Xecuter
+  DG-16D4S products: it says the lock is only for aftermarket drive PCBs (Unlockable DG-16D4S, LTU, LTU2), that
+  unlocked drives are fully functional on both retail and modified systems, and that the lock is only required
+  to minimize chances of a ban on retail. The phat Lite-On warning after that, and `ToggleSpiLockSlim`'s text,
+  are the original's.
+- **The hardware test:** `tests/hardware/slim.hw.test.ts` (`JF_HW_SLIM=1`, read-only): detection, the Slim
+  Unlock button (status 0x72 and the flash ID), two raw reads of the SPI flash compared and the first parsed,
+  the outro, the key (SlimKey on a D4S; on a D5S, the key an LTU or LTU2 dump parsed to, checked with Verify
+  Key), and a CK3i power cycle. `JF_HW_SLIM_LOCKED=1` is for a stock D4S whose SPI status is locked: SlimKey,
+  the vendor intro (Slim selected, Intro / Device ID), the SPI status (must be 0x8C), the outro, SlimKey's key
+  verified again, the power cycle; the flash is not read. Every method that erases or writes the flash, writes
+  the SPI status register or writes a key is stubbed and fails the test if called; the D4S's own Read is not
+  used, since the online dump erases and rewrites the 0x3E000 sector. SlimKey's "Do you wish to send Unlock to
+  Slim" is answered No: that is the answer for a DG-16D4S (the user, 2026-12-13). It passes on the simulator
+  (`JF_HW_SIM=1`: `liteon-slim`, `liteon-slim-0225`, `liteon-slim-0401`, `liteon-slim2`, `liteon-slim2-ltu2`,
+  and `liteon-slim-locked` with `JF_HW_SLIM_LOCKED=1`).
+- **On the hardware** (2026-12-13, the X360USB PRO firmware 0.20, a CK3i, the user's locked stock DG-16D4S 0225
+  PCB, `JF_HW_SLIM_LOCKED=1`): all six steps pass, nothing erased or written. SlimKey takes 61 s: the drive
+  verifies the key, the key sector verifies, the serial is read, the drive's hashes are known ones and the
+  dummy parses as a 0225 SlimKey Extract. The flash is a Winbond W25P20 (0xEF, 0x11); the SPI status reads
+  0x8C; the drive is identified 1.2 s after the outro and after the power cycle; the key verifies again.
+  Learned there: the 0225 refuses the D4S unlock packet (FD 0F 'PLDS' 'w': "Slim-Un-Lock command returned an
+  Error", 45 ms after the packet, before its data), so on it a Yes to SlimKey's unlock question, and the Slim
+  Unlock button, fail; it takes the vendor intro without the password. After SlimKey (and Verify Key) its next
+  intro is refused (status 0x51) and taken only after the original's retry power-cycles it with the CK3i
+  (0x80 while it starts, then 0x72). A JungleFlasherWeb page left open in a browser holds the adapter, and
+  the test then can't claim it ("claiming interface failed"): close the page first.
+- **The LTU2 path on the hardware** (2026-12-13, `tests/hardware/ltu2.hw.test.ts`, `JF_HW_LTU2=1`, the user's
+  DG-16D5S 1532 PCB, whose vendor mode can't be reached, and the console's Key.bin and C-R.bin): all six steps
+  pass, with every vendor intro and unlock password stubbed. Open Target Firmware with LTU2-1532-v1.0.bin (LTU2
+  v1.0, type 7); Key C/R with the two files: the drive verifies the key, MODE SENSE page 0x25 answers, the six
+  RAM blocks are read and the Target is re-parsed twice and saved. In the saved blob the C-R block, the key's
+  sixteen bytes and the RAM data are where the original puts them and nothing else differs from the LTU2 image;
+  the RAM blocks read the same a second time; the serial the re-parse takes from them (INQUIRY bytes 96 to 115,
+  the IDENTIFY serial) is the drive's own; the key verifies again. Page 0x25's key is not Key.bin's (for a slim the
+  original only checks that the page answers). The user ran the same flow in desktop JungleFlasher first. The PCB, just
+  after that session, answered nothing until a CK3i power cycle. The hardware tests now bring the drive up with
+  `bringDriveUp` (`tests/hardware/support.ts`): up to 60 s for a cold drive, then at most two CK3i power cycles.
+- **An LTU2 drive with a phat controller** (2026-12-13, `tests/hardware/ltu2-phat.hw.test.ts`,
+  `JF_HW_LTU2_PHAT=1`, the user's drive: its LTU2 v1.0 firmware reports PLDS DG-16D5S 1175, but the controller is a
+  phat's, so MTK Flash 32 reaches it in Phat mode): all six steps pass, read-only. The phat intro (2A/80) is refused
+  (0x51) on a running drive, and the original's automatic retry with Kit Functions on (the drive off, then on 250 ms
+  later) missed it in two runs, as it did on the LT-Plus phat in phase 4. The user's way works: the drive off,
+  Phat selected, Intro (with the drive off detection finds nothing, so DetectDriveMake doesn't select Slim2),
+  Yes to "MTK Vendor Intro failed", then the drive switched on while the loop resends the intro. The drive takes
+  the intro only briefly as it starts: 0x72 for an intro about 200 ms after the power came on, 0x80 for one sent
+  as it came on, 0x51 for one about 290 ms after it. With the loop's 290 ms rhythm not every power-on lands in
+  that window: the test needed three (the user, in the web UI, a few). Then the flash is a Winbond W25P20 (0xEF,
+  0x11), SPI status 0x00 (never changed); two reads of the 256 KB match (8.4 s each); the dump is an LTU2 v1.0
+  image (type 7) whose key is the console's key the user exported; the outro works, and the drive verifies that
+  key. The Slim2 selection for a drive that reports DG-16D5S (DetectDriveMake, the original's) doesn't get in
+  the way of this, since the drive is off when the Intro button runs detection (open question 6).
+- **The simulator, from the hardware:** a slim's IDENTIFY serial is its barcode (INQUIRY bytes 96 to 115), as the
+  user's DG-16D4S answers, and its RAM blocks (area 2, sector 0xB4 or 0xB5, offsets 0x60 and 0x70) hold that
+  serial, as the LTU2 parser expects (sim's choice from the parser, which the D5S run bears out).
+
 ## Bugs in the original
 
 The traces of the flashing code found these. Same behaviour is the rule, so the port keeps each one
@@ -1302,9 +1404,9 @@ save or flash the wrong data, or hang.
 
 **Lite-On**
 
-8. Fix? A dangling `else` in `EraseDriveFlash`, `ReadSpiFlashChipForModel` and `SendVendorOutroForModel`:
+8. Kept (the user's decision, 2026-12-12). A dangling `else` in `EraseDriveFlash`, `ReadSpiFlashChipForModel` and `SendVendorOutroForModel`:
    with Slim selected, the Slim operation runs and then the Phat one too.
-9. Fix? `WriteSlim2Firmware`'s verify is gated on the Phat radio button, so a D5S write is never verified.
+9. Kept (the user's decision, 2026-12-12). `WriteSlim2Firmware`'s verify is gated on the Phat radio button, so a D5S write is never verified.
 10. `ParseFirmwareImage`'s LT fix-up tests the Target slot even when parsing the Source, so loading a dump
     after an LT-Plus target can patch the dump in memory.
 
@@ -1371,6 +1473,47 @@ save or flash the wrong data, or hang.
 34. Load RGH Exports: a cancelled browse clears its flag but leaves the old name and OK enabled; Key C/R
     re-parses and saves a Target that is neither LTU nor LTU2 unchanged, goes on after a blank key read,
     and saves after a failed key verification.
+
+**Lite-On slims (phase 11, all kept)**
+
+35. `VerifySourceKeySector*` read `slotData[0]` whatever slot is parsed, so a slim dummy loaded as the Target
+    is checked against the Source's image. `ParseFirmwareImage` sets the type and subtype before the check and
+    leaves them when it fails.
+36. `SaveTargetFirmware` proposes no file name for types 5, 6 and 7 (slim, LTU, LTU2): the save dialog
+    starts empty.
+37. LTU2 subtypes 5 to 8 (the D4S's) get a key offset only through the 0x1D000 marker; without it, "Drive Key
+    not found".
+38. A refused unlock password can't be seen: `PioDataOut` returns once the last byte is sent, without reading
+    the status, so `SendSlimUnlockPassword(D5S)` and `SendBlankSlimPassword` report success; the vendor intro
+    after it is what fails. `SendSecurePage24Command` copies the answer out before it checks its constant.
+39. `UnlockSlim2Drive` checks the Slim radio button, not Slim2, so the outro after the Slim Unlock button is
+    the Slim's (and, bug 8, the Phat's); `SendIntroDeviceIdSlim2` sends the Slim intro first;
+    `ReadSlim2SpiFlashChip` reads its bytes with `ReadSlimVendorByte` at register level; with Slim2 selected the
+    SPI lock button runs the phat's `ToggleSpiLock`.
+40. `DetectDriveMake` checks the Slim2 radio button only when it is `Visible`, which a control on a tab page
+    that isn't showing is not: a D5S detected from another tab (at startup, say) leaves the Phat radio button
+    checked until the Slim Unlock button sets one.
+41. `UnlockSlimDrive` and `UnlockSlim2Drive` leave the wait cursor on at their "No Drive Detected!" and "Drive
+    in Vendor Mode!" returns, and `ReadSlimInquiry` on an error.
+42. SlimKey: `RunSlimKeyExtraction` ignores `MatchSlimDriveHashes`'s result (an unknown hash only logs
+    "Unknown Hash n", and the dummy is still built); a No to "Do you wish to send Unlock to Slim" goes on
+    without the unlock; `Serial.bin` is the 0xE0-byte record (the serial INQUIRY at 0x80 to 0xDF, not part of
+    the 80 bytes logged); a test of `slotData[2].serial[3]` reads a record nothing on this path fills, so the
+    0x7D marker at 0x1F000 is never written. On a DG-16D5S it fails: it sends the D4S unlock packet and reads
+    the D4S key block, and when the flash ID fails it returns without the outro, leaving the drive in vendor
+    mode.
+43. Key C/R: a failed block read returns without the reparse and the save (and, in the original, with the wait
+    cursor on; the port's `runOperation` restores it).
+44. Kept (the user's decision, 2026-12-13). `ReadFlashSlimOnline` (the D4S Read): its chain of known 0x3E000
+    sector hashes has no last `else`, so a sector it doesn't know goes on to the dump with `stock` never
+    filled; if the dump succeeds, the restore erases 0x3E000 and writes that buffer (stack garbage in the
+    original, 4 KB of zeros in the port). It also ignores `UnlockSlimDrive`'s result before patching the
+    sector, leaves the patched sector on the drive when `DumpSlimFlashBanks` fails, and the dump's last command
+    (a zero password) locks the drive again. `DumpSlimFlashBanks` puts `stock` into the dump only when its first
+    byte isn't 0.
+45. `WriteSlimFirmware` (the D4S write) leaves the patched 0x3E000 sector on the drive when the write doesn't
+    verify, ignores the block reads' results in the restore's read-back, and returns without a word for a
+    sector or subtype it doesn't know.
 
 **DVDKey 32 (phase 9)**
 
@@ -1480,7 +1623,8 @@ save or flash the wrong data, or hang.
    JungleFlasherWeb change; keep the rest as the original has them, since drives have been flashed that
    way for years. Needed before phase 4's erase and write (4d).
    **Decided for 1 and 2** (the user, 2026-12-12): both stay as the original has them. The other "Fix?"
-   bugs are decided with their phases: 8 and 9 with the slims (phase 11), 14 to 16 with the Hitachi (7).
+   bugs are decided with their phases: 14 to 16 with the Hitachi (7). **Decided for 8 and 9** (the user,
+   2026-12-12, with phase 11): both stay as the original has them, and so does 44 (2026-12-13).
    23 (phase 9's `CreateDummyBin` crash) is open; the port stops where the original crashes.
    **24 fixed** (the user, 2026-12-12): the A8 and FD sequences wait up to 5 s for a ready drive and stop
    at a command the drive didn't take, and LO83info's reset wait gives up after 10 s.
@@ -1494,3 +1638,22 @@ save or flash the wrong data, or hang.
    change would be to stop the run at the first cancel, with a line in the log; it would also skip loading
    the key into Source as the Dummy image, so it needs a way to keep that. Until then, Dummy.bin Only
    (DVDKey 32 tab) skips the other four saves, and a working folder saves them all without dialogs.
+6. **The Intro button selects Slim2 for any drive that reports DG-16D5S** (raised by the user, 2026-12-13;
+   kept as the original has it, a possible change for later). `mtkIntroButton_Click` runs
+   `IdentifySelectedDrive` twice before the intro (the original's `CheckDriveLetterConflict`, whose
+   drive-letter check is dropped), and its `DetectDriveMake` checks Slim2 for a DG-16D5S whenever MTK Flash 32
+   is showing, so the intro sent is Slim2's whatever button the user picked. An LTU2 drive with a phat
+   controller reports DG-16D5S but takes only the Phat intro (phase 11, "Where it stands"); the way that works
+   without a change is the user's: the drive off, Phat, Intro (the refresh finds no drive and leaves Phat
+   selected), Yes, then the drive on. The narrower change would be to drop the refresh from the Intro button
+   only; nothing else calls `mtkIntroButton_Click`, and the CK3 Pro's LCD menu already runs
+   `SendVendorIntroAndDeviceId` without one. Its effects: the intro is the one the user selected; Slim2 is
+   still selected by every other refresh while the tab shows (the Outro's identify 1.5 s after it, the
+   Refresh buttons, choosing a port, startup, Ctrl+F7, the unlocks, SlimKey and the key extractions), so
+   Phat has to be picked again after an Outro; the drive labels, the key database lookup, the "Verified"
+   status and the job menu items aren't refreshed before the intro (the intro, read and save don't use them;
+   after a drive swap without Refresh they describe the old drive until the next refresh); on the Bad Ass the
+   two ATAPI device resets that `IdentifySelectedDrive` sends first are no longer sent before the intro
+   (untested); and the intro starts about 2 s sooner (5.5 s with the drive off). The wider change, the Slim2
+   line in `DetectDriveMake`, would touch every refresh and stop real D5S drives getting Slim2 by themselves.
+   Either is logged as a JungleFlasherWeb change if made.

@@ -208,7 +208,7 @@ describe('the adapter protocol', () => {
 
   it('records unknown packets and gives no reply', async () => {
     const { dev, host } = await opened('liteon-phat');
-    await dev.transferOut(1, Uint8Array.of(0x71, 0x72, 0));
+    await dev.transferOut(1, Uint8Array.of(0x75, 0x72, 0));
     expect(dev.unrecognized).toHaveLength(1);
     expect(dev.pending.replies).toBe(0);
     expect(await host.xfer([0x00], 4)).toEqual(Uint8Array.of(0, 0, 1, 0));

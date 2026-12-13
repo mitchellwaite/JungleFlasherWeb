@@ -5,6 +5,7 @@ import { Form1 } from '../../src/app/index';
 import { setUsbBackend, type UsbDeviceLike } from '../../src/usb/device';
 import { resetUsbState, stubMessageBoxes } from '../app/helpers';
 import { hardwareBackend, type HardwareBackend } from './backend';
+import { recordTiming } from './logs';
 
 export { recordTiming, summarize, writeLog, logFolderPath } from './logs';
 
@@ -61,8 +62,22 @@ export interface HardwareForm {
   backend: HardwareBackend;
   /** Every message box the app showed (each is answered OK). */
   boxes: { text: string; caption: string }[];
-  /** Releases the adapter (no vendor command is sent) and the backend's listeners. */
+  /** Puts the CK3i back in manual mode (releaseCk3i), then releases the adapter (no vendor command is sent) and the
+   * backend's listeners. */
   stop(): Promise<void>;
+}
+
+/**
+ * Kit Functions off, as the user leaves them when a test is done (CLAUDE.md, Safety): with the CK3i selected,
+ * kitFunctionsCheckBox's handler runs DisableCk3i ("CK3i: Disabled"), which switches the drive off and hands its
+ * power back to the CK3i's own controls (manual mode). Nothing to do when Kit Functions are off. Recorded in
+ * timings.json as `ck3i.manualModeAtEnd`.
+ */
+export async function releaseCk3i(form: Form1): Promise<void> {
+  if (!form.kitFunctionsCheckBox.Checked) return;
+  form.kitFunctionsCheckBox.Checked = false;
+  await form.runOperation(async () => {});
+  recordTiming('ck3i.manualModeAtEnd', form.kitFunctionsCheckBox.Checked ? 'Kit Functions still on' : true);
 }
 
 /** The page's startup, on the Node backend and real time: as tests/app/helpers.ts's startForm does on the simulator. */
@@ -79,6 +94,14 @@ export async function startHardwareForm(): Promise<HardwareForm> {
     backend,
     boxes,
     async stop() {
+      // The CK3i back in manual mode first, whatever happened before; a failure is reported, and the adapter is
+      // released all the same.
+      try {
+        await releaseCk3i(form);
+      } catch (error) {
+        recordTiming('ck3i.manualModeAtEnd', `failed: ${String(error)}`);
+        console.warn('The CK3i was not put back in manual mode:', error);
+      }
       await form.runOperation(async () => {
         await form.CloseX360UsbPro();
       });
@@ -122,6 +145,34 @@ export async function waitForDrive(form: Form1, limitMs: number): Promise<number
     await delay(500);
   }
 }
+
+/**
+ * The drive answering after Kit Functions on (selectCk3i), from cold as often as not (the CK3i is left in manual
+ * mode, the drive off, after each test): up to `firstMs` for it to boot, then at most `cycles` CK3i power cycles,
+ * `cycleMs` each. A cold drive can take 20 to 30 s or more; the user's LTU2 drive, power-cycled 20 s after a cold
+ * power-on, stayed unanswering for 90 s until the next cycle (2026-12-13), so the first wait is long. Each attempt
+ * goes into timings.json under `<key>.attempts`; returns the ms from the call, or null.
+ */
+export async function bringDriveUp(
+  form: Form1,
+  key: string,
+  { firstMs = 60_000, cycleMs = 90_000, cycles = 2 } = {},
+): Promise<number | null> {
+  const start = performance.now();
+  const attempts: { after: string; identifiedMs: number | null }[] = [];
+  let ms = await waitForDrive(form, firstMs);
+  attempts.push({ after: 'Kit Functions on', identifiedMs: ms });
+  for (let n = 1; ms === null && n <= cycles; n++) {
+    await form.runOperation(() => form.PowerCycleViaComDevice());
+    ms = await waitForDrive(form, cycleMs);
+    attempts.push({ after: `CK3i power cycle ${n}`, identifiedMs: ms });
+  }
+  recordTiming(`${key}.attempts`, attempts);
+  return ms === null ? null : Math.round(performance.now() - start);
+}
+
+/** The longest bringDriveUp can take with its defaults, for a beforeAll's timeout. */
+export const BRING_UP_MS = 60_000 + 2 * (90_000 + 15_000);
 
 // -----------------------------------------------------------------------------------------------------
 // The kit, through Form1 as the user would use it

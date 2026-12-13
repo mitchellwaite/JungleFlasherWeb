@@ -141,7 +141,8 @@ describe.skipIf(skipReason !== null)(title, () => {
 
   afterAll(async () => {
     if (hw) {
-      // Leave the drive powered on and the tray closed, whatever happened.
+      // The tray closed, whatever happened; stop() then puts the CK3i back in manual mode, which switches the drive
+      // off and hands its power to the kit's own controls.
       try {
         await kit.PowerOnViaComDevice();
         await kit.CloseTrayViaComDevice();

@@ -7,6 +7,7 @@
 
 import { timeGetTime } from '../../time';
 import { SimPhat, type PhatOptions } from './phat';
+import { SimSlimSecure, defaultBlock } from './slimsecure';
 import { type DriveProfile, INQUIRY_LENGTH } from './profiles';
 
 /** The version an iXtreme phat reports to iXtreme's key request (18 characters; the sim's choice of text). */
@@ -49,7 +50,7 @@ export interface SimDriveOptions {
 type CdbResult =
   | { kind: 'none' }
   | { kind: 'in'; data: Uint8Array }
-  | { kind: 'out'; length: number; done: (data: Uint8Array) => void }
+  | { kind: 'out'; length: number; done: (data: Uint8Array) => void | Uint8Array }
   | { kind: 'check'; key: number; asc: number; ascq?: number };
 
 type Phase = 'idle' | 'cdb' | 'in' | 'out';
@@ -88,6 +89,11 @@ export class SimDrive {
   vendorStatus: number | null;
   /** The Lite-On phat's vendor protocol, SPI flash and key challenge, or null for any other drive. */
   readonly phat: SimPhat | null;
+  /**
+   * The Lite-On slims' (DG-16D4S, DG-16D5S) unlock, secure channel and key challenge (slimsecure.ts), or null for
+   * any other drive. Its `unlocked` flag is for the slim's vendor mode (SimPhat's slim model).
+   */
+  readonly slimSecure: SimSlimSecure | null;
   /** How long BSY is held after power comes on. */
   powerUpMs: number;
   /** Drive power (a kit switches it: kits.ts). Off: the drive reads as absent and ignores everything. */
@@ -120,7 +126,7 @@ export class SimDrive {
   // Data-out: the length the command wants, what has been collected, and its completion.
   private outTotal: Uint8Array = new Uint8Array(0);
   private outPos = 0;
-  private outDone: ((data: Uint8Array) => void) | null = null;
+  private outDone: ((data: Uint8Array) => void | Uint8Array) | null = null;
   private block: Uint8Array = new Uint8Array(0);
   private blockPos = 0;
   private sense = new Uint8Array(18);
@@ -131,6 +137,37 @@ export class SimDrive {
     this.vendorStatus = options.vendorStatus ?? null;
     this.powerUpMs = options.powerUpMs ?? 0;
     this.phat = profile.phat || options.phat ? new SimPhat({ ...profile.phat, ...options.phat }) : null;
+    this.slimSecure = profile.slimSecure ? new SimSlimSecure(profile.slimSecure) : null;
+    // A slim's two sides are one drive: a correct unlock password opens its vendor mode, and the vendor side's key
+    // block holds the key the secure channel answers with (which a Slim2 key write changes).
+    if (this.slimSecure && this.phat?.isSlim) {
+      const phat = this.phat;
+      const secure = this.slimSecure;
+      secure.onUnlock = () => phat.unlock();
+      phat.slimKey = () => secure.key;
+      // The online dump (ReadFlashSlimOnline): area 0, sectors 16 to 31 read as the flash's sector 0x3E000, and the
+      // 'PLDS' bank dump (SimSlimSecure.dumpCommand) answers from the flash too.
+      // Sectors 0 to 15 of area 0 are the key sector SimSlimSecure's constructor registered (slimareas.ts: what
+      // SlimKey's ExtractSlimKey reads).
+      const keySector = secure.areas.get(0);
+      secure.areas.set(0, (b, c) => {
+        const at = 0x3e000 + (b - 16) * 0x100 + c;
+        if (b < 16) return keySector?.(b, c) ?? new Uint8Array(16);
+        return b > 31 ? new Uint8Array(16) : phat.flash.data.slice(at, at + 16);
+      });
+      secure.flashSource = () => phat.flash.data;
+      // Area 2, sector 0xB4 (a DG-16D5S) or 0xB5 (a DG-16D4S), offsets 0x60 to 0x7F: the drive's serial, INQUIRY bytes
+      // 96 to 115, then 0xFF. Key C/R's "Grabbing RAM data" copies the 20 bytes to 0x1FF00, where the LTU and LTU2
+      // parsers read the Target's INQUIRY serial back (sim's choice, from the parser); the rest of area 2 is filler.
+      const ramSector = phat.model === 'slim2' ? 0xb4 : 0xb5;
+      const inquiry = profile.inquiry;
+      secure.areas.set(2, (b, c) => {
+        if (b !== ramSector || c < 0x60 || c >= 0x80 || !inquiry) return defaultBlock(2, b, c);
+        const block = new Uint8Array(16).fill(0xff);
+        for (let i = 0; i < 16 && c - 0x60 + i < 20; i++) block[i] = inquiry[96 + c - 0x60 + i] ?? 0xff;
+        return block;
+      });
+    }
     this.setSignature();
     this.error = 0x01;
     this.clearSense();
@@ -183,6 +220,7 @@ export class SimDrive {
     if (!on) return;
     this.vendorStatus = null;
     this.phat?.powerCycle(this.trayIsOpen);
+    this.slimSecure?.powerCycle();
     this.resetPending = false;
     this.phase = 'idle';
     this.cdbFill = 0;
@@ -489,7 +527,7 @@ export class SimDrive {
     this.lbaHigh = len >> 8;
   }
 
-  private startOut(length: number, done: (data: Uint8Array) => void): void {
+  private startOut(length: number, done: (data: Uint8Array) => void | Uint8Array): void {
     this.outTotal = new Uint8Array(length);
     this.outPos = 0;
     this.outDone = done;
@@ -504,8 +542,11 @@ export class SimDrive {
       this.blockPos = 0;
       const done = this.outDone;
       this.outDone = null;
-      done?.(this.outTotal);
-      this.complete();
+      // Data `done` returns is what the drive sends next, a data-in phase straight after the data-out (the slim's
+      // flash dump: slimsecure.ts).
+      const follow = done?.(this.outTotal);
+      if (follow && follow.length > 0) this.startIn(follow, 0, true);
+      else this.complete();
       return;
     }
     const len = Math.min(this.limit, remaining);
@@ -539,6 +580,13 @@ export class SimDrive {
 
   private runCdb(cdb: Uint8Array): CdbResult {
     const p = this.profile;
+    // The slims' own commands first: their MODE SELECT pages and the unlock, ahead of the phat's key challenge.
+    if (this.slimSecure) {
+      const handled = this.slimSecure.run(cdb, p.inquiry ?? new Uint8Array(INQUIRY_LENGTH), (data) =>
+        this.phat?.modeSelect(data),
+      );
+      if (handled) return handled;
+    }
     switch (cdb[0]) {
       case 0x00: // TEST UNIT READY
         return { kind: 'none' };
@@ -586,7 +634,7 @@ export class SimDrive {
             : { kind: 'check', key: SENSE_ILLEGAL_REQUEST, asc: ASC_INVALID_COMMAND };
         }
         // The Lite-On secret read (ReadAndSaveSerialBlock): FD 04 'BENQ', length at [8], offset at [10]
-        if (!phat || !matches(cdb, [0xfd, 0x04, 0x42, 0x45, 0x4e, 0x51])) break;
+        if (!phat || phat.isSlim || !matches(cdb, [0xfd, 0x04, 0x42, 0x45, 0x4e, 0x51])) break;
         const offset = cdb[10] ?? 0;
         return { kind: 'in', data: phat.secretBlock().slice(offset, offset + (cdb[8] ?? 0)) };
       }
@@ -605,7 +653,7 @@ export class SimDrive {
         const phat = this.phat;
         // Page 0x25 (ReadKeyFromModePage25): the sim's choice, 26 bytes with the drive key (the flash's, all 0xFF
         // when it has none) at 10, as the host reads it; nothing is measured.
-        if (phat && ((cdb[2] ?? 0) & 0x3f) === 0x25) {
+        if (phat && !phat.isSlim && ((cdb[2] ?? 0) & 0x3f) === 0x25) {
           const page = new Uint8Array(26);
           page.set(phat.key ?? new Uint8Array(16).fill(0xff), 10);
           return { kind: 'in', data: page.slice(0, Math.min((cdb[7] ?? 0) * 256 + (cdb[8] ?? 0), 26)) };
@@ -648,7 +696,14 @@ export class SimDrive {
     const data = new Uint8Array(512);
     const view = new DataView(data.buffer);
     view.setUint16(0, 0x85c0, true); // ATAPI, CD/DVD, removable, 12-byte packets
-    ataString(data, 10, 20, 'SIM-ATAPI-000001'); // synthetic serial
+    // A slim's serial is its barcode, INQUIRY bytes 96 to 115 (as the user's DG-16D4S answers, 2026-12-13); other
+    // drives have a synthetic one.
+    const barcode = this.slimSecure ? this.profile.inquiry?.subarray(96, 116) : undefined;
+    const serial =
+      barcode && barcode.length === 20 && barcode.every((b) => b >= 0x20 && b < 0x7f)
+        ? String.fromCharCode(...barcode)
+        : 'SIM-ATAPI-000001';
+    ataString(data, 10, 20, serial);
     ataString(data, 23, 8, identity.slice(24, 28));
     ataString(data, 27, 40, `${identity.slice(0, 8).trim()} ${identity.slice(8, 24).trim()}`);
     return data;

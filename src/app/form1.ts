@@ -843,7 +843,8 @@ export class Form1 extends FormOf(design) {
     if (ctrl && e.KeyCode === Keys.F12) this.ShowKeyDatabaseInNotepad();
     if (e.Shift && e.Control && e.KeyCode === Keys.F1)
       await this.runOperation(() => this.SaveSamsungDriveKey());
-    // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 11 (SendBlankSlimPassword, LockSlimSpiStatus).
+    if (e.Shift && e.Control && e.KeyCode === Keys.F9)
+      await this.runOperation(() => this.SendBlankSlimPassword());
     if (e.Shift && e.Control && e.KeyCode === Keys.F10) {
       if (this.slotPointers[0]!.type !== 1) return;
       if (memcmp(this.slotPointers[0]!.key, ZERO_KEY, 16) === 0) {
@@ -855,6 +856,8 @@ export class Form1 extends FormOf(design) {
       } else this.ListSamsungKeySectorKeys();
     }
     if (e.Shift && e.Control && e.KeyCode === Keys.F12) this.usePortIoRadioButton.Enabled = true;
+    if (e.Shift && e.Control && e.KeyCode === Keys.F11)
+      await this.runOperation(() => this.LockSlimSpiStatus());
   }
 
   /** Ctrl+F5: the working folder ("Backup Dir") and a job in it. */

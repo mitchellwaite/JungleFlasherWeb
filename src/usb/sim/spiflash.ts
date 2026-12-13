@@ -1,6 +1,6 @@
 // A simulated serial (SPI) flash chip, the 256 KB part behind a Lite-On phat's vendor mode: the instructions
 // JungleFlasher sends (RDID 90, READ 03, page program 02, WREN 06, WRDI 04, RDSR 05, WRSR 01, EWSR 50, chip
-// erase C7 / 60 / 62), the status register's WIP, WEL and protect bits, and the time an erase or program takes.
+// erase C7 / 60 / 62, and the slims' 4 KB sector erase 20), the status register's WIP, WEL and protect bits, and the time an erase or program takes.
 //
 // The model is the usual 25-series SPI flash (SST25VF020's, whose status 0x8C the original locks with), not a
 // measured chip. Choices where the real part isn't known are marked "sim's choice".
@@ -30,6 +30,9 @@ export interface SpiFlashOptions {
   eraseNeverFinishes?: boolean;
   /** Page programs of these absolute pages (bank * 256 + page) never finish: WIP stays set, the page is unchanged. */
   stuckPages?: readonly number[];
+  /** The status register's stored bits at the start (BPL and the block protect bits), e.g. 0x8C for an SST part
+   * locked as stock slims are. Default 0. */
+  status?: number;
 }
 
 /** The chip-erase instruction(s) a maker's parts answer (sim's choice, from the makers' data sheets). */
@@ -71,6 +74,7 @@ export class SimSpiFlash {
     this.statusWriteMs = options.statusWriteMs ?? 0;
     this.eraseNeverFinishes = options.eraseNeverFinishes ?? false;
     this.stuckPages = new Set(options.stuckPages ?? []);
+    this.storedStatus = (options.status ?? 0) & 0x9c;
   }
 
   /** The chip's power comes on again: WEL clear, nothing in progress (a stuck operation is forgotten); the status
@@ -165,6 +169,9 @@ export class SimSpiFlash {
       case 0x02:
         this.pageProgram(out);
         break;
+      case 0x20: // sector erase (4 KB), EraseSlimSpiSector3E000's
+        this.sectorErase(out);
+        break;
       default:
         if (eraseOpcodes(this.manufacturerId).includes(op)) this.chipErase();
         break;
@@ -189,6 +196,21 @@ export class SimSpiFlash {
       this.data[at] = (this.data[at] ?? 0xff) & (out[i] ?? 0xff);
     }
     this.startBusy(this.programMs);
+  }
+
+  /** A 4 KB sector erase (sim's choice of what the slims' 0x3E000 erase sends: 20, then the address in three bytes). */
+  private sectorErase(out: Uint8Array): void {
+    if (!this.wel) return;
+    this.wel = false;
+    const addr = ((out[1] ?? 0) << 16) | ((out[2] ?? 0) << 8) | (out[3] ?? 0);
+    if (this.protectedAddress(addr)) return; // ignored, no WIP
+    if (this.eraseNeverFinishes) {
+      this.stuck = true;
+      return;
+    }
+    const start = addr - (addr % 0x1000);
+    this.data.fill(0xff, start, Math.min(start + 0x1000, this.data.length));
+    this.startBusy(this.eraseMs);
   }
 
   private chipErase(): void {

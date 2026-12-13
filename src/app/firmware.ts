@@ -420,32 +420,67 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
     } else if (memcmp(img.subarray(0x2e00), inq9504_w, 36) === 0) {
       sl.type = 5;
       sl.subtype = 1;
-      // Phase 11 (Slim): VerifySourceKeySector9504(); when it returns 0, the box "Key sector area is incomplete or
-      // invalid !" (Parse Firmware) and return 0.
+      if (this.VerifySourceKeySector9504() === 0) {
+        await MessageBox.Show(
+          'Key sector area is incomplete or invalid !',
+          'Parse Firmware',
+          MessageBoxButtons.OK,
+          MessageBoxIcon.Exclamation,
+        );
+        return 0;
+      }
       memcpy(sl.osig, 'PLDS    DG-16D4S        9504', 28);
     } else if (memcmp(img.subarray(0x2e00), inq0225_m, 36) === 0) {
       sl.type = 5;
       sl.subtype = 2;
-      // Phase 11 (Slim): VerifySourceKeySector0225(); when it returns 0, the box "Key sector area is incomplete or
-      // invalid !" (Parse Firmware) and return 0.
+      if (this.VerifySourceKeySector0225() === 0) {
+        await MessageBox.Show(
+          'Key sector area is incomplete or invalid !',
+          'Parse Firmware',
+          MessageBoxButtons.OK,
+          MessageBoxIcon.Exclamation,
+        );
+        return 0;
+      }
       memcpy(sl.osig, 'PLDS    DG-16D4S        0225', 28);
     } else if (memcmp(img.subarray(0x2e00), inq0401_f, 36) === 0) {
       sl.type = 5;
       sl.subtype = 3;
-      // Phase 11 (Slim): VerifySourceKeySector0401(); when it returns 0, the box "Key sector area is incomplete or
-      // invalid !" (Parse Firmware) and return 0.
+      if (this.VerifySourceKeySector0401() === 0) {
+        await MessageBox.Show(
+          'Key sector area is incomplete or invalid !',
+          'Parse Firmware',
+          MessageBoxButtons.OK,
+          MessageBoxIcon.Exclamation,
+        );
+        return 0;
+      }
       memcpy(sl.osig, 'PLDS    DG-16D4S        0401', 28);
     } else if (memcmp(img.subarray(0x2e00), inq0272_x, 36) === 0) {
       sl.type = 5;
       sl.subtype = 4;
-      // Phase 11 (Slim): VerifySourceKeySector9504(); when it returns 0, the box "Key sector area is incomplete or
-      // invalid !" (Parse Firmware) and return 0.
+      if (this.VerifySourceKeySector9504() === 0) {
+        await MessageBox.Show(
+          'Key sector area is incomplete or invalid !',
+          'Parse Firmware',
+          MessageBoxButtons.OK,
+          MessageBoxIcon.Exclamation,
+        );
+        return 0;
+      }
       memcpy(sl.osig, 'PLDS    DG-16D4S        0272', 28);
     } else if (memcmp(img.subarray(0x2e00), inq1071, 36) === 0) {
       sl.type = 5;
       sl.subtype = 5;
-      // Phase 11 (Slim): VerifySourceKeySector1071(); when it returns 0, the box "Key sector area is incomplete or
-      // invalid !" (Parse Firmware) and return 0.
+      if (this.VerifySourceKeySector1071() === 0) {
+        await MessageBox.Show(
+          'Key sector area is incomplete or invalid !',
+          'Parse Firmware',
+          MessageBoxButtons.OK,
+          MessageBoxIcon.Exclamation,
+        );
+        return 0;
+      }
       memcpy(sl.osig, 'PLDS    DG-16D4S        1071', 28);
     } else if (memcmp(img.subarray(0x2e00), inqMs25_dp, 36) === 0) {
       sl.subtype = 1;
@@ -864,9 +899,9 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
     sl.key[13] = img[sl.keyOffset + 0x59a]!;
     sl.key[14] = img[sl.keyOffset + 0x3fe]!;
     sl.key[15] = img[sl.keyOffset + 0xf49]!;
-    // Phase 11 (Slim): if (sl.type === 5 && sl.subtype === 2) DecryptKeySector0225(slot).
-    // Phase 11 (Slim): if (sl.type === 5 && sl.subtype === 3) DecryptKeySector0401(slot).
-    // Phase 11 (Slim): if (sl.type === 5 && sl.subtype === 5) DecryptKeySector1071(slot).
+    if (sl.type === 5 && sl.subtype === 2) this.DecryptKeySector0225(slot);
+    if (sl.type === 5 && sl.subtype === 3) this.DecryptKeySector0401(slot);
+    if (sl.type === 5 && sl.subtype === 5) this.DecryptKeySector1071(slot);
     if (sl.type === 6 && sl.subtype === 1) DecodeLtuKey(img.subarray(0x1eff0), sl.key);
     if (sl.type === 6 && sl.subtype === 2) DecodeLtuKey(img.subarray(0x1eff0), sl.key);
     if (sl.type === 6 && sl.subtype === 3) DecodeLtuKey(img.subarray(0x1eff0), sl.key);
@@ -1478,8 +1513,7 @@ const KEY_SCATTER = [
 ];
 
 Form1.prototype.SpoofTargetFromSource = async function (this: Form1): Promise<number> {
-  // SpoofTargetFromSource: slot 0 is the Source and slot 1 the Target. Its LTU/LTU2 conversion (phase 11) is
-  // data only and is here.
+  // SpoofTargetFromSource: slot 0 is the Source and slot 1 the Target.
   const source = this.slotPointers[0]!;
   const target = this.slotPointers[1]!;
   const sourceImage = this.slotData[0]!.image;

@@ -11,19 +11,18 @@
 // - memset(data, 0, 42) in ReadKeyFromModePage25 clears 42 bytes of a 26-byte buffer in the original, an overflow
 //   onto its neighbours' stack; here the buffer is the 26 bytes and is cleared whole.
 //
-// Phase 11 (the Lite-On slims, docs/PLAN.md): the slim drives' steps call ReadDriveBlockSecure (the DG-16D4S and
-// DG-16D5S) and ReadSlimInquirySerial (the DL10N), which don't exist yet, and VerifyDriveKey's DG-16D5S path is
-// phase 11's too (keys.ts). Where a branch would call one, a comment names it and the branch stops there: it
-// logs nothing, so the log doesn't report RAM data that was not read, and the image is neither parsed again nor
-// saved. The phat (types 6 and 7 on a DG-16D2S) and a drive that is neither of those stay whole.
+// The slim drives' steps (phase 11): the RAM blocks of a DG-16D4S and a DG-16D5S come from ReadDriveBlockSecure into
+// the image's serial area, each with its "." in the log (GrabRamData below), and a DVD-ROM DL10N's serial block
+// from ReadSlimInquirySerial. A drive that is none of those stays whole as before (the phat, types 6 and 7 on a
+// DG-16D2S).
 //
 // The original's bugs here stay: its `return`s after a failed ReadDriveBlockSecure leave the wait cursor on and skip
-// the save (they go with phase 11); a Target of another type than 6 or 7 still gets "re-parseing file" and a
+// the save; a Target of another type than 6 or 7 still gets "re-parseing file" and a
 // reparse of the unchanged image, and then the save; after the dialog, "Key Verification Failed !!" is logged
 // only for types 6 and 7, and a key that reads back as blank (or an unread key) lets the reparse go on.
 
 import { AtaContext, AtapiDataIn, InitAtaContext, type Ref } from '../ata/ata';
-import { memcmp } from '../firmware/mem';
+import { memcmp, memcpy, memset } from '../firmware/mem';
 import { EncodeLtuKey } from '../firmware/ltu';
 import { Application, Cursors, DialogResult } from '../forms/core';
 import { KeyCR } from '../dialogs/keyCr';
@@ -32,6 +31,7 @@ import { Form1 } from './form1';
 import { AtaChannelInfo } from './structs';
 import './firmware';
 import './keys';
+import './slimsecure';
 
 declare module './form1' {
   // Merging the methods in below is the point of this file (docs/PLAN.md, "Architecture").
@@ -49,6 +49,87 @@ function selectedChannel(form: Form1): AtaChannelInfo {
 /** String::Compare(text, 0, prefix, 0, prefix.length) == 0: the text starts with the prefix. */
 function startsWith(text: string, prefix: string): boolean {
   return text.slice(0, prefix.length) === prefix;
+}
+
+/** One ReadDriveBlockSecure of Key C/R's "Grabbing RAM data": the 16 bytes at (area, sector, offset), `length` bytes of them from `from`, into the image at `to`. */
+interface RamStep {
+  readonly area: number;
+  readonly sector: number;
+  readonly offset: number;
+  readonly to: number;
+  readonly length: number;
+  readonly from?: number;
+}
+
+const ram = (area: number, sector: number, offset: number, to: number, length = 16, from = 0): RamStep => ({
+  area,
+  sector,
+  offset,
+  to,
+  length,
+  from,
+});
+
+/** The DG-16D5S's RAM blocks for an LTU (type 6) Target: into 0x3FF00 to 0x3FFF0. */
+const SLIM2_RAM_TYPE6: readonly RamStep[] = [
+  ram(2, 0xb4, 0x60, 0x3ff00),
+  ram(2, 0xb4, 0x70, 0x3ff10, 4),
+  ram(3, 8, 0xd0, 0x3ff18, 8, 8),
+  ram(3, 8, 0xe0, 0x3ff20),
+  ram(3, 8, 0xf0, 0x3ff30),
+  ram(3, 9, 0x00, 0x3ff40),
+  ram(3, 9, 0x10, 0x3ff50),
+  ram(3, 9, 0x20, 0x3ff60),
+  ram(3, 9, 0x30, 0x3ff80),
+  ram(3, 9, 0x40, 0x3ff90),
+  ram(3, 9, 0x50, 0x3ffa0),
+  ram(3, 9, 0x60, 0x3ffb0),
+  ram(3, 9, 0x70, 0x3ffc0),
+  ram(3, 9, 0x80, 0x3ffd0),
+  ram(3, 9, 0x90, 0x3fff0),
+];
+
+/** The DG-16D5S's for an LTU2 (type 7) Target: into 0x1FF00 to 0x1FF40. */
+const SLIM2_RAM_TYPE7: readonly RamStep[] = [
+  ram(2, 0xb4, 0x60, 0x1ff00),
+  ram(2, 0xb4, 0x70, 0x1ff10, 4),
+  ram(3, 8, 0xd0, 0x1ff18, 8, 8),
+  ram(3, 8, 0xe0, 0x1ff20),
+  ram(3, 8, 0xf0, 0x1ff30),
+  ram(3, 9, 0x00, 0x1ff40),
+];
+
+/** The DG-16D4S's, for either type: into 0x1FF00 to 0x1FF40; between the second and third read the original clears 0x1FF11 to 0x1FF13 and sets 0x1FF14 to 0x1FF17 to 0xFF. */
+const SLIM_RAM: readonly RamStep[] = [
+  ram(2, 0xb5, 0x60, 0x1ff00),
+  ram(2, 0xb5, 0x70, 0x1ff10, 4),
+  ram(3, 8, 0xee, 0x1ff18, 8),
+  ram(3, 8, 0xf6, 0x1ff20),
+  ram(3, 9, 0x06, 0x1ff30),
+  ram(3, 9, 0x16, 0x1ff40),
+];
+
+/**
+ * The "Grabbing RAM data" the three slim branches share: the line, then each step's read (a failed one ends the
+ * grab: false, and the caller returns as the original does, leaving the wait cursor on and skipping the save), its
+ * bytes into the image and a "." in the log (the last one with "\r\n").
+ */
+async function GrabRamData(form: Form1, image: Uint8Array, steps: readonly RamStep[]): Promise<boolean> {
+  const buf = new Uint8Array(16);
+  form.logTextBox.AppendText('Grabbing RAM data ' + '\r\n');
+  for (let n = 0; n < steps.length; n++) {
+    const step = steps[n]!;
+    if ((await form.ReadDriveBlockSecure(step.area, step.sector, step.offset, buf)) === 0) return false;
+    memcpy(image.subarray(step.to), buf.subarray(step.from ?? 0), step.length);
+    form.logTextBox.AppendText(n === steps.length - 1 ? '.' + '\r\n' : '.');
+    await Application.DoEvents();
+    // The DG-16D4S's: after its second block (0x1FF10) and before the third.
+    if (steps === SLIM_RAM && n === 1) {
+      memset(image.subarray(0x1ff11), 0, 3);
+      memset(image.subarray(0x1ff14), 0xff, 4);
+    }
+  }
+  return true;
 }
 
 Form1.prototype.targetKeyCrMenuItem_Click = function (this: Form1): Promise<void> {
@@ -98,23 +179,12 @@ Form1.prototype.targetKeyCrMenuItem_Click = function (this: Form1): Promise<void
         if ((await this.ReadKeyFromModePage25(key)) === 1) {
           const model = this.keyDriveModelLabel.Text;
           if (startsWith(model, 'DG-16D5S')) {
-            // Phase 11 (Slim2): ReadDriveBlockSecure(2, 0xB4, 0x60), (2, 0xB4, 0x70), (3, 8, 0xD0), (3, 8, 0xE0),
-            // (3, 8, 0xF0), (3, 9, 0x00) to (3, 9, 0x90) in steps of 0x10: the RAM blocks into image at 0x3FF00 to
-            // 0x3FFF0, "Grabbing RAM data " and a "." each. VerifyDriveKey doesn't reach this drive yet either.
-            this.Cursor = Cursors.Arrow;
-            return;
+            if (!(await GrabRamData(this, image, SLIM2_RAM_TYPE6))) return;
           } else if (startsWith(model, 'DG-16D4S')) {
-            // Phase 11 (Slim): ReadDriveBlockSecure(2, 0xB5, 0x60), (2, 0xB5, 0x70), (3, 8, 0xEE), (3, 8, 0xF6),
-            // (3, 9, 6), (3, 9, 0x16): the RAM blocks into image at 0x1FF00 to 0x1FF40 (with 0x1FF11 to 0x1FF13
-            // cleared and 0x1FF14 to 0x1FF17 set to 0xFF), "Grabbing RAM data " and a "." each.
-            this.Cursor = Cursors.Arrow;
-            return;
+            if (!(await GrabRamData(this, image, SLIM_RAM))) return;
           } else if (startsWith(model, 'DVD-ROM DL10N')) {
-            // The key goes to 0x3FFF0 as the original does, but its next step is phase 11 (Slim):
-            // ReadSlimInquirySerial(image + 0x3FF00).
             image.set(key, 0x3fff0);
-            this.Cursor = Cursors.Arrow;
-            return;
+            await this.ReadSlimInquirySerial(image.subarray(0x3ff00));
           }
         }
         this.logTextBox.AppendText('\r\n' + 're-parseing file ' + '\r\n');
@@ -131,20 +201,11 @@ Form1.prototype.targetKeyCrMenuItem_Click = function (this: Form1): Promise<void
         if ((await this.ReadKeyFromModePage25(key)) === 1) {
           const model = this.keyDriveModelLabel.Text;
           if (startsWith(model, 'DG-16D5S')) {
-            // Phase 11 (Slim2): ReadDriveBlockSecure(2, 0xB4, 0x60), (2, 0xB4, 0x70), (3, 8, 0xD0), (3, 8, 0xE0),
-            // (3, 8, 0xF0), (3, 9, 0): the RAM blocks into image at 0x1FF00 to 0x1FF40, "Grabbing RAM data " and
-            // a "." each. VerifyDriveKey doesn't reach this drive yet either.
-            this.Cursor = Cursors.Arrow;
-            return;
+            if (!(await GrabRamData(this, image, SLIM2_RAM_TYPE7))) return;
           } else if (startsWith(model, 'DG-16D4S')) {
-            // Phase 11 (Slim): ReadDriveBlockSecure(2, 0xB5, 0x60), (2, 0xB5, 0x70), (3, 8, 0xEE), (3, 8, 0xF6),
-            // (3, 9, 6), (3, 9, 0x16): as the type 6 branch, into image at 0x1FF00 to 0x1FF40.
-            this.Cursor = Cursors.Arrow;
-            return;
+            if (!(await GrabRamData(this, image, SLIM_RAM))) return;
           } else if (startsWith(model, 'DVD-ROM DL10N')) {
-            // Phase 11 (Slim): ReadSlimInquirySerial(image + 0x1FF00).
-            this.Cursor = Cursors.Arrow;
-            return;
+            await this.ReadSlimInquirySerial(image.subarray(0x1ff00));
           }
         }
         this.logTextBox.AppendText('\r\n' + 're-parseing file ' + '\r\n');

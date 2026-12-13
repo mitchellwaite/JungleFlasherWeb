@@ -12,7 +12,8 @@ vi.mock('../../src/time', () => ({
   timeGetTime: () => performance.now() + time.offset,
 }));
 
-import { DialogResult, KeyEventArgs, Keys } from '../../src/forms/core';
+import { DialogResult, KeyEventArgs, Keys, MessageBoxDefaultButton } from '../../src/forms/core';
+import { MessageBox } from '../../src/forms/messagebox';
 import { resetKeyboard, simulateKey, VK_CONTROL, VK_ESCAPE } from '../../src/forms/keyboard';
 import { spiWait } from '../../src/app/phat';
 import { fwSig7485_fb } from '../../src/generated/data/form1_data';
@@ -383,8 +384,11 @@ describe('erase', () => {
   it('keeps the dangling else: with Slim selected EraseFlashByStatus still runs', async () => {
     const { form } = await start(() => DialogResult.Yes);
     const { erase } = eraseStubs(form);
+    const slim = vi.fn(() => Promise.resolve(1));
+    stub(form, { EraseSlimSpiFlashChip: slim });
     form.slimCommandsRadioButton.Checked = true;
     await form.EraseDriveFlash();
+    expect(slim).toHaveBeenCalledTimes(1);
     expect(erase).toHaveBeenCalledTimes(1);
   });
 
@@ -583,6 +587,29 @@ describe('the SPI lock', () => {
     expect(boxes[0]?.text).toContain('You should not attempt to lock a Phat Lite-on.');
     expect(lock).not.toHaveBeenCalled();
     expect(form.spiLockButton.Text).toBe('0x00');
+  });
+
+  it("warns that the lock is for aftermarket PCBs, with Cancel the default (the user's change)", async () => {
+    const { form, boxes } = await start(() => DialogResult.Cancel);
+    stub(form, { LockPhatSpiStatus: vi.fn(() => Promise.resolve(1)) });
+    form.spiLockButton.Text = '0x00';
+    boxes.length = 0;
+    await form.ToggleSpiLock();
+    expect(boxes[0]?.text).toBe(
+      'This Lock is only for aftermarket drive PCBs:\r\n' +
+        ' - Unlockable DG-16D4S\r\n' +
+        ' - LTU\r\n' +
+        ' - LTU2\r\n\r\n' +
+        'Unlocked drives are fully functional on both retail and modified systems.\r\n' +
+        'The lock is only required to minimize chances of a ban on retail.\r\n\r\n' +
+        'You should not attempt to lock a Phat Lite-on.\r\n' +
+        'If you do, LO-Erase will fail !\r\n' +
+        'You will have no recourse other than to MRA \r\n' +
+        'the drive to Intro it.',
+    );
+    const call = vi.mocked(MessageBox.Show).mock.calls.at(-1)!;
+    expect(call[1]).toBe('SPi Lock');
+    expect(call[4]).toBe(MessageBoxDefaultButton.Button2);
   });
 
   it('locks on OK, and unlocks', async () => {

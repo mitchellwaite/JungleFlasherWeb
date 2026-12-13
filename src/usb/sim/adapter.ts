@@ -3,8 +3,8 @@
 //
 // The protocol is ata.cpp's (docs/PLAN.md, "The X360USB PRO's protocol"). The Lite-On phat's vendor packets
 // (50, 51, 52, 'S', 'T', 'c', 'd', 93: handlePhat below), which a BenQ is sent too with its status 0x73 as the ready
-// status, are answered from the drive's vendor mode; the other vendor packets (55, 56, 71 to 74, 81 to 87, 94) come
-// in later phases and until then are recorded as unrecognised and get no reply. A8 and FD are echoed; on a drive the key exploit of DVDKey32 and LO83info works on
+// status, are answered from the drive's vendor mode, and so are the Lite-On slims' (70 to 74, 83 and 94 for the
+// DG-16D4S, 80 to 82 and 85 to 87 for the DG-16D5S: the same shapes); no vendor packet is left unanswered. A8 and FD are echoed; on a drive the key exploit of DVDKey32 and LO83info works on
 // they are also put to it as ATAPI packets (drive.packetFromAdapter; sim's choice: the other drives never see them, so
 // their state is as before). The version (default 1.0) is the simulator's, not a real firmware version.
 
@@ -38,6 +38,27 @@ const PACKET_FD_BENQ = Uint8Array.of(0xfd, 0x0e, 0x42, 0x45, 0x4e, 0x51, 0, 0, 0
 
 /** The vendor page writes are longer than 64 bytes (a WebUSB transfer may be: the host splits it). */
 const LONG_OUT_COMMANDS = new Set([0x54, 0x64, 0x74, 0x87]);
+
+/**
+ * The slims' vendor packets (Usb*Slim*, Usb*Slim2*) and the phat's packet each has the shape of: the DG-16D4S's
+ * 70 (read bytes), 71 (write bytes), 72 (SPI exec), 's' (page read), 83 (page read, alt), 't' (page write) and 94
+ * (key block); the DG-16D5S's 80, 81, 82, 85, 86 and 87.
+ */
+const SLIM_PACKETS = new Map<number, { family: 'slim' | 'slim2'; base: number }>([
+  [0x70, { family: 'slim', base: 0x50 }],
+  [0x71, { family: 'slim', base: 0x51 }],
+  [0x72, { family: 'slim', base: 0x52 }],
+  [0x73, { family: 'slim', base: 0x53 }],
+  [0x83, { family: 'slim', base: 0x63 }],
+  [0x74, { family: 'slim', base: 0x54 }],
+  [0x94, { family: 'slim', base: 0x93 }],
+  [0x80, { family: 'slim2', base: 0x50 }],
+  [0x81, { family: 'slim2', base: 0x51 }],
+  [0x82, { family: 'slim2', base: 0x52 }],
+  [0x85, { family: 'slim2', base: 0x53 }],
+  [0x86, { family: 'slim2', base: 0x63 }],
+  [0x87, { family: 'slim2', base: 0x54 }],
+]);
 
 export type FaultKind = 'no-reply' | 'short-reply' | 'stall';
 
@@ -356,15 +377,21 @@ export class SimX360Device implements UsbDeviceLike {
    *   the page program with the block as its out bytes, and waits for the chip (up to `spiWaitMs`); on a failure
    *   (the chip didn't finish, or the drive isn't in SPI mode) it answers [54, 0xFF], and 'd' (64) the same with
    *   the block at 4 and the reply [64, 'X', 0, 0, 0, 0] (a failure [64, 0, ...]).
+   * The slims' packets (SLIM_PACKETS) are the same shapes under their own command bytes, answered only by a drive
+   * of that family (SimPhat.speaks); the slim's 94 is 93's key block (SimPhat.keyBlock).
    */
-  private handlePhat(command: number, packet: Uint8Array): Uint8Array | null {
+  private handlePhat(wire: number, packet: Uint8Array): Uint8Array | null {
     const drive = this.drive;
-    const phat = drive.phat;
+    const slimPacket = SLIM_PACKETS.get(wire);
+    const family = slimPacket?.family ?? 'phat';
+    // `command` is the phat packet that has this one's shape; the replies carry the packet's own byte (`wire`).
+    const command = slimPacket?.base ?? wire;
+    const phat = drive.phat?.speaks(family) ? drive.phat : null;
     const ready = packet[1] ?? 0;
     const status = drive.peekStatus();
     const header = (length: number): Uint8Array => {
       const reply = new Uint8Array(length);
-      reply[0] = command;
+      reply[0] = wire;
       reply[2] = status;
       return reply;
     };
@@ -411,7 +438,7 @@ export class SimX360Device implements UsbDeviceLike {
         }
         for (let k = 0; k < 5; k++) {
           const base = k * 64;
-          reply[base] = command;
+          reply[base] = wire;
           reply[base + 1] = k;
           reply[base + 2] = status;
           const size = k < 4 ? chunk : last;
@@ -450,7 +477,7 @@ export class SimX360Device implements UsbDeviceLike {
           this.extraDelayMs = result.waitedMs;
         }
         if (long) return Uint8Array.of(0x64, success ? 0x58 : 0, 0, 0, 0, 0);
-        return Uint8Array.of(0x54, success ? status : 0xff);
+        return Uint8Array.of(wire, success ? status : 0xff);
       }
       default:
         return null;

@@ -184,8 +184,8 @@ export function formatHexDump(data: Uint8Array, length: number, offset = 0): str
 }
 
 /** The result of saveBinFile: written, the dialog cancelled, or its file couldn't be opened ("Can't open file"). */
-const Saved = { Yes: 'Yes', Cancelled: 'Cancelled', Failed: 'Failed' } as const;
-type Saved = (typeof Saved)[keyof typeof Saved];
+export const Saved = { Yes: 'Yes', Cancelled: 'Cancelled', Failed: 'Failed' } as const;
+export type Saved = (typeof Saved)[keyof typeof Saved];
 
 /**
  * The save the four files share (SaveKeyBin, ReadAndSaveInquiry, ReadAndSaveIdentify, ReadAndSaveSerialBlock):
@@ -194,7 +194,7 @@ type Saved = (typeof Saved)[keyof typeof Saved];
  * `savedText` is the log's "... saved to ": in the folder it follows "\r\n" and ends with the path and "\r\n";
  * from the dialog it ends with the file's name and "\r\n\r\n".
  */
-async function saveBinFile(
+export async function saveBinFile(
   form: Form1,
   fileName: string,
   bytes: Uint8Array,
@@ -487,7 +487,7 @@ Form1.prototype.SaveKeyBin = async function (this: Form1): Promise<void> {
 };
 
 /** The common start of the four ATAPI reads: the selected channel's `dev` (0 for the master, 0x10), and the context. */
-function atapiContext(form: Form1, timeout: number): { port: number; dev: number; ctx: AtaContext } {
+export function atapiContext(form: Form1, timeout: number): { port: number; dev: number; ctx: AtaContext } {
   const channel = selectedChannel(form);
   const dev = channel.drive === 0xa0 ? 0 : 0x10;
   const ctx = new AtaContext();

@@ -85,7 +85,7 @@ Form1.prototype.ReadDriveSerialFromInquiry = async function (this: Form1): Promi
 Form1.prototype.VerifyDriveKey = async function (this: Form1, key: Uint8Array): Promise<number> {
   // VerifyDriveKey
   if (memcmp(this.keyDriveModelLabel.Text.slice(0, 8), 'DG-16D5S', 8) === 0) {
-    // Phase 11 (Slim2): if (VerifySlimDriveKey(key) == 1) return 1.
+    if ((await this.VerifySlimDriveKey(key)) === 1) return 1;
   } else {
     if ((await this.VerifyPhatDriveKey(key)) === 1) return 1;
   }
