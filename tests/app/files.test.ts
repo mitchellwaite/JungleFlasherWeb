@@ -191,4 +191,16 @@ describe('openFileDialog', () => {
     expect(await openFileDialog('Key file (*.bin)|*.bin')).toBeNull();
     expect(picker).toHaveBeenCalledTimes(1);
   });
+
+  it("lists only the filter's own extensions, under a MIME type with none of its own", async () => {
+    // Under application/octet-stream, Chromium added the system's extensions for it (.exe, .com) to .bin.
+    const picker = vi.fn((_options: OpenFilePickerOptions) => Promise.resolve([opened]));
+    Object.defineProperty(window, 'showOpenFilePicker', { value: picker, configurable: true });
+    await openFileDialog('Firmware Images (*.bin)|*.bin|All Files (*.*)|*.*');
+    await openFileDialog('LTPlus files |LTPlus-*.bin;LT-*.bin|All Files (*.*)|*.*');
+    expect(picker.mock.calls.map(([options]) => options.types)).toEqual([
+      [{ description: 'Firmware Images (*.bin)', accept: { 'application/x-jungleflasherweb': ['.bin'] } }],
+      [{ description: 'LTPlus files ', accept: { 'application/x-jungleflasherweb': ['.bin', '.bin'] } }],
+    ]);
+  });
 });

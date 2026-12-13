@@ -60,6 +60,13 @@ async function pickWithUserActivation<T>(
   return null;
 }
 
+/**
+ * The MIME type each picker type is listed under. Chromium adds every extension the system registers for the MIME
+ * type to the ones listed, so application/octet-stream made "Firmware File (*.bin)" match .exe and .com too. A type
+ * nothing registers leaves only the filter's own extensions, as in the original's dialogs.
+ */
+const PICKER_MIME_TYPE = 'application/x-jungleflasherweb';
+
 /** The picker's file types from a WinForms filter ("Firmware file (*.bin)|*.bin|All Files (*.*)|*.*"). */
 function pickerTypes(filter: string): FilePickerAcceptType[] {
   const parts = filter.split('|');
@@ -72,7 +79,7 @@ function pickerTypes(filter: string): FilePickerAcceptType[] {
     if (extensions.length) {
       types.push({
         description: parts[i] ?? '',
-        accept: { 'application/octet-stream': extensions.map((x) => `.${x}` as `.${string}`) },
+        accept: { [PICKER_MIME_TYPE]: extensions.map((x) => `.${x}` as `.${string}`) },
       });
     }
   }
