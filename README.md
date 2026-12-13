@@ -33,8 +33,15 @@ recognises them by JungleFlasher's MD5s and ships none.
 For a BenQ VAD6038 the app has JungleFlasher's BenQ path: the Benq UnLock button, the dump, FirmwareTool 32
 for its images, erase, write, verify and the auto-flash. It has been run end to end on a real VAD6038 0442
 (unlock, dump, LT-Plus 3.0 auto-loaded and spoofed, erase, write, verify) with the X360USB PRO and the
-CK3i. Then come Samsung and Hitachi and the rest of JungleFlasher; the Lite-On slims
-(DG-16D4S, DG-16D5S, LTU, LTU2) are parked as a phase of their own (phase 11).
+CK3i.
+
+For a Samsung TS-H943 the app has JungleFlasher's Samsung path: the Sammy UnLock button, the parallel flash
+in vendor mode (flash ID, read, erase, write, verify), the dump, the auto-flash, FirmwareTool 32 for its
+images, the key's save and write, and the key-sector repair. It runs end to end on the simulator. On real
+hardware, only a bare PCB with blank flash has been tried so far: the intro, flash ID and reads worked, and
+the write stopped partway (the board stopped answering). A full end-to-end test on a working drive is still
+to come. Then come Hitachi and the rest of JungleFlasher; the
+Lite-On slims (DG-16D4S, DG-16D5S, LTU, LTU2) are parked as a phase of their own (phase 11).
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from
@@ -115,7 +122,7 @@ npm run test:hw    # tests against the real adapter, CK3i and drive (tests/hardw
 With `?mock=liteon-phat` in the URL the app runs against a simulated X360USB PRO, without hardware: a
 stock phat, whose flash a Lite-On Erase opens (`liteon-phat-ixtreme` answers the vendor intro at once,
 `liteon-phat-blank` has an erased flash; `liteon-phat-74850c` and `liteon-phat-83850c` give their key to
-DVDKey32 and LO83info, with `&kit=ck3i` for the half tray and DVDKey32's serial line). The other simulated drives are `benq` (a VAD6038 0442: the Benq button unlocks it), `benq-blank`, `liteon-slim`, `liteon-slim2`, `samsung`, `hitachi`, `hitachi-79`,
+DVDKey32 and LO83info, with `&kit=ck3i` for the half tray and DVDKey32's serial line). The other simulated drives are `benq` (a VAD6038 0442: the Benq button unlocks it), `benq-blank`, `samsung` (a TS-H943 MS28: the Sammy button unlocks it), `samsung-blank` (a bare PCB: the Intro button reaches its boot ROM), `liteon-slim`, `liteon-slim2`, `hitachi`, `hitachi-79`,
 `hdd` and `no-drive`; add `&adapter=badass` (or `both`) for the Bad Ass, and `&granted=0` to start as if
 the adapter had never been picked. `&kit=ck3i`, `ck3pro` or `both` adds simulated kits wired to the drive
 (`&kitgranted=0`: not yet picked); `jfSim.kits.ck3proLcd.pressButton(n)` in the console presses the CK3

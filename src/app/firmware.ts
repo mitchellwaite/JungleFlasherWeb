@@ -153,6 +153,8 @@ import {
   liteonStock,
   stockLiteon1,
   stockLiteon2,
+  samsungIxLt,
+  samsungLt19,
   stockLiteon3,
   stockLiteon4,
   stockLiteon5,
@@ -246,6 +248,9 @@ function ch(c: string): number {
 
 /** memset(blank, 0xFF, 16): an erased row of flash. */
 const BLANK_ROW = new Uint8Array(16).fill(0xff);
+/** ParseFirmwareImage's `keyMarker`: the first blank (20 x 0xFF) Samsung key record ends the list. */
+const SAMSUNG_KEY_MARKER = new Uint8Array(20).fill(0xff);
+const ZERO_KEY = new Uint8Array(16);
 
 /**
  * ParseFirmwareImage's version test for the BenQ 62430C and 64930C (subtypes 1 and 2), the same in both branches: an
@@ -354,11 +359,44 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
     this.logTextBox.AppendText('Identify string found' + '\r\n');
   }
   if (i === 0x20b4) {
-    // Phase 6 (Samsung): the type 1 branch: subtype 1 or 2 (ms25 or ms28) by img[0x868], img[0x869] and
-    // img[0x86E] with its osig, the firmware version (img + 0xFFE0, "iXtreme LT", "LT v1.9", "LT v2.0",
-    // "LT v2.01" or "Stock"), the key by the 0x4016 scan for the 0xFF marker (the "Drive Key not found" box
-    // and return 0 when n > 0x49E0), and, for the Source with a zero key, ListSamsungKeySectorKeys and
-    // RepairSamsungKeySector.
+    sl.type = 1;
+    if (img[0x868] === 0xe6 && img[0x869] === 0xa0 && img[0x86e] === 0xbd) {
+      sl.subtype = 1;
+      memcpy(sl.osig, 'TSSTcorpDVD-ROM TS-H943Ams25', 28);
+    } else {
+      sl.subtype = 2;
+      memcpy(sl.osig, 'TSSTcorpDVD-ROM TS-H943Ams28', 28);
+    }
+    if (img[0xffe0] !== 0 && img[0xffe0] !== 0xff) memcpy(sl.firmwareVersion, img.subarray(0xffe0), 32);
+    else if (memcmp(samsungIxLt, img.subarray(0x2380), 16) === 0)
+      memcpy(sl.firmwareVersion, 'iXtreme LT', 10);
+    else if (memcmp(samsungLt19, img.subarray(0x2380), 16) === 0) {
+      memcpy(sl.firmwareVersion, 'LT v1.9   ', 10);
+      if (img[0x5000] === 2) memcpy(sl.firmwareVersion, 'LT v2.0   ', 10);
+      if (img[0x5d4b] === 0x16) memcpy(sl.firmwareVersion, 'LT v2.01  ', 10);
+    } else memcpy(sl.firmwareVersion, 'Stock', 5);
+    // The key records, 42 bytes from 0x4016: the key is 4 bytes into the record before the first blank one.
+    let n: number;
+    for (n = 0x4016; n < 0x5000; n += 42) {
+      if (memcmp(img.subarray(n), SAMSUNG_KEY_MARKER, 20) === 0) {
+        sl.keyOffset = n - 42 + 4;
+        memcpy(sl.key, img.subarray(n - 42 + 4), 16);
+        break;
+      }
+    }
+    if (n > 0x49e0) {
+      await MessageBox.Show(
+        'Drive Key not found',
+        'Parse Firmware',
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Exclamation,
+      );
+      return 0;
+    }
+    if (slot === 0 && memcmp(sl.key, ZERO_KEY, 16) === 0) {
+      this.ListSamsungKeySectorKeys();
+      await this.RepairSamsungKeySector();
+    }
   } else if (i === 0x20b2) {
     // Phase 7 (Hitachi): the type 2 branch: the 0x3C000 scan for the INQUIRY and IDENTIFY strings (the
     // "Inquiry string not found" and "Identify string not found" boxes), IdentifyHitachiFirmware(slot) for

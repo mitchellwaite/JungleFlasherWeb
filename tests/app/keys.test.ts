@@ -65,7 +65,7 @@ describe('VerifyPhatDriveKey', () => {
   });
 
   it('logs "Stage 1 failed" when the drive answers neither MODE SELECT', async () => {
-    const { form } = await startForm('mock=samsung');
+    const { form } = await startForm('mock=hitachi');
     form.logTextBox.Text = '';
     expect(await form.VerifyPhatDriveKey(SIM_PHAT_KEY)).toBe(0);
     expect(form.logTextBox.Text).toBe('\r\nStage 1 failed\r\n');

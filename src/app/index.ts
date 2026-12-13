@@ -10,6 +10,7 @@ import './keys';
 import './phat';
 import './mtk';
 import './benq';
+import './samsung';
 import './dvdkey';
 import './lo83info';
 import './dvdkey32';

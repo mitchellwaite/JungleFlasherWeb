@@ -19,7 +19,7 @@ reference was its `vs2010` branch, the same program in C++/CLI, which the decomp
 | 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | done on the simulator and with the CK3i (2026-12-12), the tray seen by the user (open, close and half tray, phase 9); the CK3 Pro on hardware is left |
 | 4 | Lite-On phat DG-16D2S: dump, spoof, write, keys, Lite-On Erase | done: on the simulator, and a full flash round trip on the user's DG-16D2S with the CK3i (2026-12-12); the comparison with desktop JungleFlasher is left. The slims are phase 11 now |
 | 5 | BenQ VAD6038: unlock, dump, spoof, write | done (2026-12-12): on the simulator, and end to end on the user's VAD6038 0442 (unlock, dump, auto-load and spoof LT-Plus 3.0, erase, write, verify, power cycle, read back). Started the same day, the user's choice: a BenQ is what they have to hand |
-| 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | not started |
+| 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | in progress (2026-12-12): done on the simulator; on the user's bare PCB (blank flash) the Intro, flash ID and reads worked, and two writes stopped partway (the board stops answering). **No full end-to-end test yet: the user is to get a working drive to test with later** |
 | 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | not started |
 | 8 | FirmwareTool 32 complete, the dialogs, the key database | not started |
 | 9 | DVDKey 32, the rest | done but SlimKey (phase 11), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
@@ -896,8 +896,8 @@ A 256-byte page is five of them: 56, 56, 56, 56 and 32 bytes.
 `VerifyPhatDriveKey`; the key database lookup, the Verified pictures and tooltips, the key database
 menu items; "Drive is Samsung.. "); `samsungUnlockButton_Click`, `UnlockSamsungDrive` (its prompt when
 no working folder is set, which tells the user about the 0800 DVD and the half-open tray for older
-iXtreme; stage 1 reads the key, stages 2 and 3 are MODE SELECTs 2 s apart, command `09` on the Bad
-Ass; then up to four intros expecting 0x70, "Parallel flash with Status 0x70"); `WriteDriveKeyDefault`
+iXtreme; stage 1 reads the key, stages 2 and 3 are MODE SELECTs 2 s apart, `SendX360UsbCommand(88)` on
+the Bad Ass; then up to four intros expecting 0x70, "Parallel flash with Status 0x70"); `WriteDriveKeyDefault`
 (the Target menu's Write Key); `SaveSamsungDriveKey` (Shift+Ctrl+F1, `<key>.bin`).
 
 ### 6b. Vendor mode, flash ID, read and save
@@ -938,6 +938,60 @@ adapter's `'W'`/`'X'` page packets), `PeekParallelFlashByte`, `WaitForDriveStatu
 As phase 4: simulated BenQ and Samsung drives end to end (including a failed packet and Escape), the
 same dump giving the same `Benq_CFW.bin` / `Sam_CFW.bin` as desktop JungleFlasher, then on hardware with
 the user present, read-only first.
+
+### Where it stands (phase 6, 2026-12-12)
+
+**6a to 6d are done on the simulator. On hardware the read-only half worked on the user's bare TS-H943 PCB,
+whose flash was blank, and the write did not finish.**
+
+**Open: no full end-to-end test on hardware.** The PCB is probably faulty (the user's call), and the user is to
+get a working Samsung drive to test with later. That test still has to cover what no hardware has run yet:
+detection's key read and Verify Key on a running drive, the Sammy unlock (stages 1 to 3 and the intro after
+it; on the Bad Ass, `SendX360UsbCommand(88)` after each stage), a full write that verifies and boots, the
+Erase button's blank test, `AutoFlashSamsung`, the drive key's save (Ctrl+Shift+F1) and Write Key. It is
+`tests/hardware/samsung.hw.test.ts` (read-only; `JF_HW_SAMSUNG_UNLOCK=1` for the unlock on a drive whose
+firmware runs) and `samsung-flash.hw.test.ts`, which is written for blank flash and refuses a drive whose
+firmware runs: for a working drive it needs the Sammy unlock in place of the Intro, the read-only run's dump
+as the backup (`JF_HW_SAMSUNG_BACKUP`), and a Target spoofed from that dump. Phase 6 stays "in progress"
+until then.
+
+- **The modules.** `app/samsung.ts`: the Sammy button and `UnlockSamsungDrive`, `SaveSamsungDriveKey`
+  (Ctrl+Shift+F1), `targetWriteKeyMenuItem_Click`, `WriteDriveKey` and `WriteDriveKeyDefault` (the
+  DG-16D5S branch is phase 11's; Write Key, listed for phase 8, came forward here as the Samsung's key write),
+  `AutoFlashSamsung`, `SaveSamsungDump`, the `*ParallelFlash*` methods and
+  the two adapter packets, `ListSamsungKeySectorKeys` and `RepairSamsungKeySector`. `DetectSamsungAndCheckKeyDb`
+  in `app/drives.ts` (the key database lookup and the "Key is: ..." log). The 0x70 branches of `app/mtk.ts` (the
+  intros' flash ID, the auto-flash after an intro, Read, Erase, Write, Ctrl+Write), the Samsung branch of
+  `ParseFirmwareImage`, Ctrl+Shift+F10 in `Form1_KeyDown` and the CK3 Pro menu's Sammy-UnLock entry.
+  `SpoofTargetFromSource`, `ApplyTargetInfoToImage`, the info panels, `AutoLoadLtPlusTarget` and
+  `SaveTargetFirmware` already had type 1 from phase 4c.
+- **Kept from the original:** bugs 4, 6, 11, 12 and 13. Where bug 13 leaves `RepairSamsungKeySector`'s
+  values uninitialised (no good key), the web's are: no offset text, a count of 0, and an offset that blanks
+  nothing if the box is answered Yes. Its box shows the key that `ListSamsungKeySectorKeys` formatted last,
+  as the original's shared `formattedText` field does.
+- **The simulator.** The profiles `samsung` (an MS28 with a synthetic stock image, `usb/sim/samsungimage.ts`)
+  and `samsung-blank` (a bare PCB: only the boot ROM, which takes the intro at once). `SimPhat` with
+  `model: 'samsung'`: the key read from the key records in its flash; a MODE SELECT `FB 30` with a blank key
+  arms a key write, and the next one appends the key record and unlocks the drive (until a power cycle); the
+  key challenge answered with that key; vendor commands 0 and 1 reach the flash, with the bank in the device
+  register. `usb/sim/parallelflash.ts` is the SST39SF020's JEDEC command set (ID, exit, byte program, chip and
+  4 KB sector erase). The adapter's 0x55 and 0x56 packets read and program through it. All sim's choice.
+- **Measured on the user's PCB (2026-12-12; `tests/hardware/samsung.hw.test.ts`, `JF_HW_SAMSUNG=1`):**
+  with the CK3i's power on, nothing answered detection for 30 s (blank flash); the Intro button's first intro
+  read 0x80 (busy), and the re-sent one gave 0x70; the flash is an SST39SF020 (BF B6); Read took 10 s (5,120
+  `55` packets, none failed), every byte 0xFF, and a second read gave the same; after the outro the status
+  was 0x80. The adapter reported version 0.20.
+- **The write on the PCB (`tests/hardware/samsung-flash.hw.test.ts`, `JF_HW_SAMSUNG_WRITE=1`, at the user's
+  request):** the user's `LT-sammy-v2.01.bin` (JungleFlasher's MD5 for it matched) loaded as an unspoofed
+  Target, "Target has not been spoofed" answered Yes, the chip erase, then bank 3's sector erases and pages.
+  Twice it stopped partway through bank 3 ("Write Failed!"): about page 100 the first time and page 122 the
+  second. The second run logged every packet: 612 `56` packets had gone through at about 7 ms each. Then one
+  got no reply within 5 s (twice), and the adapter took no packet at all after that (its writes timed out at
+  10 s). It stayed blocked for minutes; CK3i power cycles let it work again after a while. The second run's dump
+  (read before its erase) held the first run's partial write, and every programmed byte was the image's.
+  So the `56` packets write the right bytes in the right place, and the board stops answering partway through
+  programming (a different page each time): a hardware fault, or its power. The board is left with blank flash
+  but part of bank 3; its boot ROM still takes the intro.
 
 ## Phase 7: Hitachi-LG GDR-3120L
 
@@ -1040,8 +1094,9 @@ on hardware that it unlocks.
 
 - What phases 4-7 didn't need of FirmwareTool 32: Kreon images (`ShowSourceKreonInfo`,
   `ShowKreonTargetInfo`), Lite-On targets spoofed as another make (the `spoof*` 276-byte blocks), the
-  source and target context menus in full (`sourceVerifyKeyMenuItem`, `targetWriteKeyMenuItem`,
-  `targetKeyCrMenuItem`, `ReadKeyFromModePage25`, History, Update d/b), the advanced tabs (Inquiry,
+  source and target context menus in full (`sourceVerifyKeyMenuItem`, `targetWriteKeyMenuItem` (done: it
+  came forward to phase 6 as the Samsung's key write), `targetKeyCrMenuItem`, `ReadKeyFromModePage25`,
+  History, Update d/b), the advanced tabs (Inquiry,
   Identify, Drive Serial) with their hex views and drops, `RepairSourceSerial`.
 - Dialogs: Manual Spoof (`FreeKey`) is done (phase 4, the user's request, 2026-12-12); Hitachi's operation 1
   still has to open it. Update Serial Info

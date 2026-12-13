@@ -34,23 +34,47 @@
 //   and 768 in; the chip answers after its instruction and three address bytes whatever the lengths, and the
 //   engine keeps every byte clocked in, so the ID lands at 4 and 5, where ReadSpi73FlashId reads it.
 // - No key mode, no key challenge, no key exploit.
+//
+// It is also the simulated Samsung TS-H943 (`model: 'samsung'`, phase 6), another MediaTek drive, whose flash is a
+// parallel SST39SF020 (parallelflash.ts) instead of an SPI chip. All sim's choice, from what UnlockSamsungDrive,
+// WriteDriveKeyDefault and the *ParallelFlash* methods send and expect:
+// - Its key is the last of the key records in its flash (samsungimage.ts); FF 08 05 reads it (all 0xFF when there
+//   is none). A MODE SELECT whose page starts FB 30 writes a key: one whose 16 bytes at 10 are 0xFF arms it, and the
+//   next appends a record with its 16 bytes as the drive's key. That write also unlocks the drive: until the power
+//   is cycled the vendor intro (0x80, LBA low 0x2A) then answers 0x70. A locked drive leaves the intro to its ATA
+//   layer, which refuses it; a drive with blank flash takes it at once (the boot ROM).
+// - In vendor mode (0x70) register 7 is the vendor command: 0 reads a byte of the flash, 1 writes one (the byte in
+//   LBA low), the address in LBA mid, LBA high and the device register's low four bits (the bank), as
+//   WriteParallelFlashByte and ReadParallelFlashByte put it; 0x81 leaves vendor mode. The flash decodes the JEDEC
+//   command cycles itself.
+// - It answers the key challenge (MODE SELECT page 0x3B) as the phat does, with its own key.
 
 import { AesDecryptCbcBlock, AesEncryptCbcBlock } from '../../crypto/aes';
 import { DecryptHitachiFirmware } from '../../crypto/hitachi';
 import { benqMagicKeys_tr } from '../../generated/data/form1_data';
 import { benqImageRuns, buildBenqImage, readBenqImageKey } from './benqimage';
+import { SimParallelFlash, type ParallelFlashOptions } from './parallelflash';
 import { buildPhatImage, PHAT_SERIAL_OFFSET, phatImageRuns, readPhatImageKey } from './phatimage';
+import {
+  buildSamsungImage,
+  readSamsungImageKey,
+  samsungFreeKeyRecord,
+  samsungImageRuns,
+  samsungKeyRecord,
+} from './samsungimage';
 import { SimSpiFlash, type SpiFlashOptions } from './spiflash';
 
 export interface PhatOptions {
-  /** A Lite-On phat (the default) or a BenQ VAD6038 (see the file's header). */
-  model?: 'liteon' | 'benq';
+  /** A Lite-On phat (the default), a BenQ VAD6038 or a Samsung TS-H943 (see the file's header). */
+  model?: 'liteon' | 'benq' | 'samsung';
   /** The flash chip: its ID, timing and faults. */
   flash?: SpiFlashOptions;
+  /** A Samsung's parallel flash chip: its ID and faults. */
+  parallel?: ParallelFlashOptions;
   /**
    * The chip's contents at power-on: a 256 KB image (the default is buildPhatImage(), a synthetic stock 7485
-   * image, or for a BenQ buildBenqImage(), a stock 0442) or 'blank' (0xFF: a drive after the Lite-On Erase, or a
-   * new chip).
+   * image, for a BenQ buildBenqImage(), a stock 0442, for a Samsung buildSamsungImage(), a stock MS28) or 'blank'
+   * (0xFF: a drive after the Lite-On Erase, or a new chip).
    */
   image?: Uint8Array | 'blank';
   /** The firmware answers the vendor intro with 0x72 (an iXtreme or LT-Plus drive). Default false (a stock drive: 0x52). */
@@ -100,6 +124,8 @@ export interface PhatRegs {
   lbaLow: number;
   lbaMid: number;
   lbaHigh: number;
+  /** The device register (a Samsung's flash bank is in its low four bits). */
+  device?: number;
 }
 
 function same(a: Uint8Array, b: Uint8Array): boolean {
@@ -139,10 +165,13 @@ export function exploitKeyData(key: Uint8Array, inquiry57: number): Uint8Array {
 }
 
 export class SimPhat {
-  readonly model: 'liteon' | 'benq';
-  /** The status of SPI mode: 0x72, or a BenQ's 0x73. */
+  readonly model: 'liteon' | 'benq' | 'samsung';
+  /** The status of the flash's vendor mode: SPI mode's 0x72, a BenQ's 0x73, a Samsung's parallel 0x70. */
   readonly spiStatus: number;
+  /** The SPI flash chip (a Samsung has one too, blank and unused: its flash is `parallel`). */
   readonly flash: SimSpiFlash;
+  /** A Samsung's parallel flash chip, else null. */
+  readonly parallel: SimParallelFlash | null;
   /** The vendor address space: the chip's command and data buffer (0x8800 and, aliased, 0). */
   readonly buffer = new Uint8Array(0x400);
   firmwareAcceptsIntro: boolean;
@@ -168,6 +197,8 @@ export class SimPhat {
   /** A BenQ: the unlock's blocks received in order so far, and whether all were (until the power is cycled). */
   private unlockProgress = 0;
   private unlocked = false;
+  /** A Samsung: a MODE SELECT FB 30 with a blank key came, so the next one writes its key. */
+  private keyWriteArmed = false;
 
   // The key exploit (below).
   readonly exploitable: boolean;
@@ -180,33 +211,46 @@ export class SimPhat {
 
   constructor(options: PhatOptions = {}) {
     this.model = options.model ?? 'liteon';
-    this.spiStatus = this.model === 'benq' ? 0x73 : 0x72;
-    const built = (): Uint8Array => (this.model === 'benq' ? buildBenqImage() : buildPhatImage());
+    this.spiStatus = this.model === 'benq' ? 0x73 : this.model === 'samsung' ? 0x70 : 0x72;
+    const built = (): Uint8Array =>
+      this.model === 'benq'
+        ? buildBenqImage()
+        : this.model === 'samsung'
+          ? buildSamsungImage()
+          : buildPhatImage();
     const image = options.image === 'blank' ? undefined : (options.image ?? built());
-    this.flash = new SimSpiFlash(options.flash, image);
+    if (this.model === 'samsung') {
+      this.parallel = new SimParallelFlash(options.parallel, image);
+      this.flash = new SimSpiFlash(options.flash);
+    } else {
+      this.parallel = null;
+      this.flash = new SimSpiFlash(options.flash, image);
+    }
     this.firmwareAcceptsIntro = options.firmwareAcceptsIntro ?? false;
     this.introRefusals = options.introRefusals ?? 0;
     this.firstIntroStatus = options.firstIntroStatus;
     this.exploitable = options.exploitable ?? false;
   }
 
-  /** The drive is in vendor mode (status 0x72, 0x73 or 0x52). */
+  /** The drive is in vendor mode (status 0x72, 0x73, 0x70 or 0x52). */
   get inVendor(): boolean {
     return this.vendorStatus !== null;
   }
 
   /** The drive's firmware runs: its flash isn't blank (otherwise only the boot ROM answers, and only the vendor intro). */
   get runs(): boolean {
+    if (this.parallel) return samsungImageRuns(this.parallel.data);
     return this.model === 'benq' ? benqImageRuns(this.flash.data) : phatImageRuns(this.flash.data);
   }
 
-  /** A BenQ has been sent the whole unlock since its power came on. */
+  /** A BenQ has been sent the whole unlock, or a Samsung a key, since its power came on. */
   get isUnlocked(): boolean {
     return this.unlocked;
   }
 
   /** The drive key in the flash, as ParseFirmwareImage reads it from an image, or null if there is none. */
   get key(): Uint8Array | null {
+    if (this.parallel) return readSamsungImageKey(this.parallel.data);
     return this.model === 'benq' ? readBenqImageKey(this.flash.data) : readPhatImageKey(this.flash.data);
   }
 
@@ -247,7 +291,9 @@ export class SimPhat {
     this.firstIntroPending = true;
     this.unlockProgress = 0;
     this.unlocked = false;
+    this.keyWriteArmed = false;
     this.flash.powerUp();
+    this.parallel?.powerUp();
   }
 
   // ---- the ATA command register ----
@@ -263,7 +309,7 @@ export class SimPhat {
     }
     if (this.hung) return true;
     if (cmd === 0x80) {
-      if (this.model === 'benq') return this.benqIntro(regs.lbaLow);
+      if (this.model === 'benq' || this.model === 'samsung') return this.unlockedIntro(regs.lbaLow);
       this.intro(regs.lbaLow);
       return true;
     }
@@ -301,15 +347,18 @@ export class SimPhat {
     this.enterVendor(this.firmwareAcceptsIntro ? 0x72 : 0x52);
   }
 
-  /** A BenQ's vendor intro: taken from the boot ROM, or after the unlock. False: the ATA layer refuses it. */
-  private benqIntro(lbaLow: number): boolean {
+  /**
+   * A BenQ's or a Samsung's vendor intro: taken from the boot ROM, or after the unlock (the BenQ's blocks, the
+   * Samsung's key write). False: the ATA layer refuses it.
+   */
+  private unlockedIntro(lbaLow: number): boolean {
     if (this.runs && (lbaLow !== 0x2a || !this.unlocked)) return false;
     if (this.introRefusals > 0) {
       this.introRefusals--;
       return true;
     }
     this.intros.push(lbaLow);
-    this.enterVendor(0x73);
+    this.enterVendor(this.spiStatus);
     return true;
   }
 
@@ -333,6 +382,13 @@ export class SimPhat {
   private vendorCommand(cmd: number, regs: PhatRegs): void {
     this.commands.push(cmd);
     const addr = regs.lbaMid | (regs.lbaHigh << 8);
+    if (this.parallel && (cmd === 0 || cmd === 1)) {
+      // A Samsung: a byte of the flash, the bank in the device register's low bits.
+      const flashAddr = addr | (((regs.device ?? 0) & 0x0f) << 16);
+      if (cmd === 0) regs.lbaLow = this.parallel.read(flashAddr);
+      else this.parallel.write(flashAddr, regs.lbaLow);
+      return;
+    }
     switch (cmd) {
       case 0:
         regs.lbaLow = this.vendorRead(addr);
@@ -413,6 +469,47 @@ export class SimPhat {
     const total = op === 0x90 ? outLength + inLength - header : inLength;
     const reply = this.flash.transact(this.buffer.slice(0, header), total);
     this.buffer.set(reply.subarray(0, Math.max(0, this.buffer.length - header)), header);
+  }
+
+  // ---- a Samsung's flash through the adapter's packets, and its key ----
+
+  /** The adapter's 0x55: `length` bytes of the flash at bank, page and offset (in vendor mode 0x70 only). */
+  parallelRead(bank: number, page: number, offset: number, length: number): Uint8Array {
+    const out = new Uint8Array(length);
+    if (!this.parallel || this.vendorStatus !== 0x70) return out;
+    for (let i = 0; i < length; i++) out[i] = this.parallel.read((bank << 16) | (page << 8) | (offset + i));
+    return out;
+  }
+
+  /** The adapter's 0x56: it programs each byte (AA 55 A0 and the byte, sim's guess). False when not in vendor mode. */
+  parallelProgram(bank: number, page: number, offset: number, data: Uint8Array): boolean {
+    if (!this.parallel || this.vendorStatus !== 0x70) return false;
+    for (let i = 0; i < data.length; i++) {
+      this.parallel.write(0x5555, 0xaa);
+      this.parallel.write(0x2aaa, 0x55);
+      this.parallel.write(0x5555, 0xa0);
+      this.parallel.write((bank << 16) | (page << 8) | (offset + i), data[i] ?? 0xff);
+    }
+    return true;
+  }
+
+  /** FF 08 05: a Samsung's key, all 0xFF when its flash holds none. */
+  samsungKeyRead(): Uint8Array {
+    return this.key ?? new Uint8Array(16).fill(0xff);
+  }
+
+  /** A Samsung's MODE SELECT with the FB 30 page (see the file's header). */
+  private samsungKeyWrite(key: Uint8Array): void {
+    if (!this.parallel || !this.runs) return;
+    if (key.every((b) => b === 0xff)) {
+      this.keyWriteArmed = true;
+      return;
+    }
+    if (!this.keyWriteArmed) return;
+    this.keyWriteArmed = false;
+    const free = samsungFreeKeyRecord(this.parallel.data);
+    if (free !== null) this.parallel.data.set(samsungKeyRecord(key), free);
+    this.unlocked = true;
   }
 
   /**
@@ -512,9 +609,13 @@ export class SimPhat {
    * accepts the host if X and Y are JungleFlasher's two plain blocks.
    */
   modeSelect(request: Uint8Array): void {
+    if (this.model === 'samsung' && request[8] === 0xfb && request[9] === 0x30) {
+      this.samsungKeyWrite(request.slice(10, 26));
+      return;
+    }
     this.authenticated = false;
     const key = this.key;
-    if (this.model !== 'liteon' || !key || !this.runs || request[8] !== 0x3b) return;
+    if (this.model === 'benq' || !key || !this.runs || request[8] !== 0x3b) return;
     this.challengeIv = request.slice(42, 58);
     const first = request.slice(10, 26);
     const second = request.slice(26, 42);

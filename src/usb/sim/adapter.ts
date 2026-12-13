@@ -419,6 +419,26 @@ export class SimX360Device implements UsbDeviceLike {
         }
         return reply;
       }
+      case 0x55: {
+        // A Samsung's parallel read: [55, 0, length, offset, page, bank] -> [55, status, 0, length, offset, page,
+        // data...] (the data at 6; sim's guess: bytes 2 to 5).
+        const length = packet[2] ?? 0;
+        const reply = new Uint8Array(length + 6);
+        reply[0] = 0x55;
+        reply[1] = status;
+        reply.set(packet.subarray(2, 5), 3);
+        if (phat) reply.set(phat.parallelRead(packet[5] ?? 0, packet[4] ?? 0, packet[3] ?? 0, length), 6);
+        return reply;
+      }
+      case 0x56: {
+        // A Samsung's parallel write: [56, 0, length, offset, page, bank, data...] -> [56, status, 0, 0, 0, 0]; the
+        // adapter programs the bytes (SimPhat.parallelProgram). Out of vendor mode the status says so and nothing
+        // is written.
+        const length = packet[2] ?? 0;
+        if (phat)
+          phat.parallelProgram(packet[5] ?? 0, packet[4] ?? 0, packet[3] ?? 0, packet.slice(6, 6 + length));
+        return Uint8Array.of(0x56, status, 0, 0, 0, 0);
+      }
       case 0x54:
       case 0x64: {
         const long = command === 0x64;

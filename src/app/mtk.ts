@@ -1,7 +1,7 @@
 // The MTK Flash 32 tab for the Lite-On phat: the vendor intro and outro, the flash chip, read and save, erase,
 // write, the SPI lock, Lite-On Erase and the auto-flash steps (phase 4a, 4b, 4d, 4e). Its status 0x73 branches
-// are the BenQ's (phase 5), whose flash methods are in benq.ts. Methods are added to Form1 (form1.ts) by module
-// augmentation, as in ports.ts.
+// are the BenQ's (phase 5), whose flash methods are in benq.ts, and its 0x70 branches the Samsung's (phase 6), in
+// samsung.ts. Methods are added to Form1 (form1.ts) by module augmentation, as in ports.ts.
 //
 // What a browser changes:
 // - The CBT hook lines around each MessageBox::Show (SetWindowsHookEx / UnhookWindowsHookEx) are dropped: the
@@ -11,10 +11,8 @@
 //   is the one effect that can exist here, and stays (twice, as the original calls it).
 // - The threads the original starts (DelayedPowerCycleViaComDevice, DelayedPowerOnViaComDevice,
 //   RestoreCk3cpLcdTitleLater) are un-awaited calls. GetTime is timeGetTime, clock() is performance.now().
-// - Drive makes of later phases (Slim, Slim2, Samsung status 0x70) keep their branches; where a branch would call
-//   a method of a later phase a comment names it. A 0x70 branch of ReadFlashByStatus, EraseFlashByStatus and
-//   WriteFlashByStatus stops at that comment (what follows the calls would report a dump, a blank or a verify that
-//   never happened).
+// - Drive makes of later phases (Slim, Slim2) keep their branches; where a branch would call a method of a later
+//   phase a comment names it.
 //
 // ScanVendorIntroCodes (Form1.h) has no callers and is not ported.
 
@@ -170,7 +168,7 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
     this.logTextBox.AppendText(
       '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
     );
-    // Phase 6 (Samsung): id = ReadParallelFlashId.
+    id = await this.ReadParallelFlashId();
   } else if (st === 0x72) {
     id = await foundSerialFlash(this, 1000);
     if (this.slimCommandsRadioButton.Checked === true) {
@@ -252,7 +250,7 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
           this.logTextBox.AppendText(
             '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
           );
-          // Phase 6 (Samsung): id = ReadParallelFlashId.
+          id = await this.ReadParallelFlashId();
           break;
         }
         if (st === 0x72) {
@@ -302,9 +300,7 @@ Form1.prototype.SendVendorIntroAndDeviceId = async function (this: Form1): Promi
   if (await this.IdentifyFlashChip(id)) return;
   await sleep(1000);
   if (this.hasBackupFolder && st === 0x73) await this.AutoFlashBenq();
-  if (this.hasBackupFolder && st === 0x70) {
-    // Phase 6 (Samsung): AutoFlashSamsung.
-  }
+  if (this.hasBackupFolder && st === 0x70) await this.AutoFlashSamsung();
   if (this.hasBackupFolder && st === 0x72 && this.phatCommandsRadioButton.Checked === true) {
     await this.AutoFlashLiteOnPhat();
   }
@@ -338,7 +334,7 @@ Form1.prototype.SendBasicVendorIntro = async function (this: Form1): Promise<voi
     this.logTextBox.AppendText(
       '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
     );
-    // Phase 6 (Samsung): id = ReadParallelFlashId.
+    id = await this.ReadParallelFlashId();
   } else if (st === 0x72) {
     this.logTextBox.AppendText('\r\n' + 'Serial flash found with Status 0x72' + '\r\n');
     this.flashTypeLabel.Text = 'Serial flash with status 0x72';
@@ -390,7 +386,7 @@ Form1.prototype.SendBasicVendorIntro = async function (this: Form1): Promise<voi
           this.logTextBox.AppendText(
             '\r\n' + 'Sending Device ID request to port ' + this.keyPortAddressLabel.Text + '\r\n',
           );
-          // Phase 6 (Samsung): id = ReadParallelFlashId.
+          id = await this.ReadParallelFlashId();
           break;
         }
         if (st === 0x72) {
@@ -426,7 +422,7 @@ Form1.prototype.QueryFlashDeviceId = async function (this: Form1): Promise<void>
     id = await this.ReadSpi73FlashId();
   } else if (st === 0x70) {
     this.flashTypeLabel.Text = 'Parallel flash with Status 0x70';
-    // Phase 6 (Samsung): id = ReadParallelFlashId.
+    id = await this.ReadParallelFlashId();
   } else if (st === 0x72) {
     this.flashTypeLabel.Text = 'Serial flash with status 0x72';
     id = await this.ProbeSpiFlashIdAndModel();
@@ -837,8 +833,13 @@ Form1.prototype.ReadFlashByStatus = async function (this: Form1): Promise<void> 
   if (st === 0x70) {
     this.logTextBox.AppendText('Parallel flash found with Status 0x70' + '\r\n');
     this.Cursor = Cursors.WaitCursor;
-    // Phase 6 (Samsung): ReadParallelFlashChip, "Dumped in N mS", SaveSamsungDump, "Loading MTK_Flash source file ".
+    await this.ReadParallelFlashChip(); // its result is ignored (docs/PLAN.md, bug 1: kept)
+    const end = Math.trunc(performance.now());
+    const elapsed = end - start;
+    this.logTextBox.AppendText('\r\n' + 'Dumped in ' + String(elapsed) + 'mS' + '\r\n');
     this.Cursor = Cursors.Arrow;
+    await this.SaveSamsungDump();
+    this.logTextBox.AppendText('\r\n' + 'Loading MTK_Flash source file ' + '\r\n');
   } else if (st === 0x73) {
     this.logTextBox.AppendText('Serial flash found with Status 0x73' + '\r\n');
     this.Cursor = Cursors.WaitCursor;
@@ -945,9 +946,16 @@ Form1.prototype.EraseFlashByStatus = async function (this: Form1): Promise<void>
   if (st === 0x70) {
     this.logTextBox.AppendText('Parallel flash found with Status 0x70' + '\r\n');
     this.Cursor = Cursors.WaitCursor;
-    // Phase 6 (Samsung): EraseParallelFlashChip, Sleep(200), "Blank Test !", CheckParallelFlashBlank,
-    // "Blank test Failed !" or "Blank verified OK !".
+    await this.EraseParallelFlashChip();
+    await sleep(200);
+    this.logTextBox.AppendText('Blank Test !' + '\r\n');
+    const blank = await this.CheckParallelFlashBlank();
     this.Cursor = Cursors.Arrow;
+    if (blank !== 1) {
+      this.logTextBox.AppendText('Blank test Failed !' + '\r\n');
+      return;
+    }
+    this.logTextBox.AppendText('Blank verified OK !' + '\r\n');
   } else if (st === 0x73) {
     this.logTextBox.AppendText('SPi flash found with Status 0x73' + '\r\n');
     // No wait cursor first, unlike the other two branches; the erase's and the read's results are ignored
@@ -1146,8 +1154,26 @@ Form1.prototype.WriteFlashByStatus = async function (this: Form1): Promise<void>
       );
       return;
     }
-    // Phase 6 (Samsung): "Writing target buffer to flash", EraseParallelFlashChip, WriteParallelFlashChip,
-    // the verify with ReadParallelFlashChip.
+    this.logTextBox.AppendText('Writing target buffer to flash' + '\r\n');
+    this.Cursor = Cursors.WaitCursor;
+    await this.EraseParallelFlashChip();
+    if ((await this.WriteParallelFlashChip()) === 1) {
+      this.Cursor = Cursors.Arrow;
+      return;
+    }
+    this.Cursor = Cursors.Arrow;
+    await sleep(500);
+    this.Cursor = Cursors.WaitCursor;
+    this.logTextBox.AppendText('\r\n' + 'Flash Verification Test !');
+    await this.ReadParallelFlashChip();
+    this.Cursor = Cursors.Arrow;
+    if (readBackDiffers(this)) {
+      this.logTextBox.AppendText('Write Verify Failed !' + '\r\n');
+      return;
+    }
+    this.logTextBox.AppendText('Write verified OK !' + '\r\n\r\n');
+    this.ck3cpLine1 = 'Write verified !';
+    this.ck3cpLine2 = 'OK';
   } else if (st === 0x73) {
     this.logTextBox.AppendText('SPi flash found with Status 0x73' + '\r\n');
     if (target.type !== 3) {
@@ -1257,8 +1283,26 @@ Form1.prototype.ForceWriteFirmwareFromFile = async function (this: Form1): Promi
   if (!(await this.LoadFirmwareFileForWrite())) return;
   if (st === 0x70) {
     this.logTextBox.AppendText('Parallel flash found with Status 0x70' + '\r\n');
-    // Phase 6 (Samsung): "Writing target buffer to flash", EraseParallelFlashChip, WriteParallelFlashChip, the
-    // verify with ReadParallelFlashChip.
+    this.logTextBox.AppendText('Writing target buffer to flash' + '\r\n');
+    this.Cursor = Cursors.WaitCursor;
+    await this.EraseParallelFlashChip();
+    if ((await this.WriteParallelFlashChip()) === 1) {
+      this.Cursor = Cursors.Arrow;
+      return;
+    }
+    this.Cursor = Cursors.Arrow;
+    await sleep(500);
+    this.Cursor = Cursors.WaitCursor;
+    this.logTextBox.AppendText('\r\n' + 'Flash Verification Test !');
+    await this.ReadParallelFlashChip();
+    this.Cursor = Cursors.Arrow;
+    if (readBackDiffers(this)) {
+      this.logTextBox.AppendText('Write Verify Failed !' + '\r\n');
+      return;
+    }
+    this.logTextBox.AppendText('Write verified OK !' + '\r\n\r\n');
+    this.ck3cpLine1 = 'Write verified !';
+    this.ck3cpLine2 = 'OK';
   } else if (st === 0x73) {
     this.logTextBox.AppendText('SPi flash found with Status 0x73' + '\r\n');
     this.Cursor = Cursors.WaitCursor;

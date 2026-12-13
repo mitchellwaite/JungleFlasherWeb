@@ -1,9 +1,11 @@
 // Form1's drive detection (Form1.h): IdentifySelectedDrive, DetectAtaHardDisk, SendAtapiDeviceReset,
 // BytesToAsciiString, DetectDriveMake and its seven probes. Methods are added to Form1 (form1.ts) by module
 // augmentation, as in ports.ts. What a probe does once it has found its drive (VerifyDriveKey, the key
-// database, the Verified pictures) comes with that vendor's phase.
+// database, the Verified pictures) comes with that vendor's phase: the Samsung's is here (phase 6), the Hitachi's
+// waits for phase 7.
 //
-// The drive's key bytes are never logged or shown.
+// The Samsung probe logs and shows the drive key ("Key is: ...") as the original does, once the key has verified
+// on the drive; nothing else here logs key bytes.
 
 import {
   AtaContext,
@@ -18,7 +20,9 @@ import {
   type Ref,
 } from '../ata/ata';
 import { Application, CheckState, Cursors } from '../forms/core';
+import { Registry } from '../storage/registry';
 import { sleep } from '../time';
+import { formatHexString } from './dvdkey';
 import { Form1 } from './form1';
 import { AtaChannelInfo } from './structs';
 
@@ -405,10 +409,82 @@ Form1.prototype.DetectSamsungAndCheckKeyDb = async function (this: Form1): Promi
   cdb[8] = 4;
   cdb[9] = 7;
   if (await AtapiDataIn(cdb, cdbLen, dev, 0x200, drvKey, done, len, 1, ctx)) return 0;
-  // Phase 6 (Samsung), with phase 8 (the key database): VerifyDriveKey(drvKey), and when it passes the lookup of
-  // the key in JF_KeyDB\KeyList, the "Key found in KeyDB at record ..." log lines, the Verified pictures and
-  // their tool tips, the menu items and keyDbRecordIndex. The key is never logged here.
-  // Whether or not the key verified, the original returns 1 after a successful read.
+  // Whether or not the key verifies, a successful read is a Samsung (docs/PLAN.md, bug 13: kept).
+  if ((await this.VerifyDriveKey(drvKey)) === 1) {
+    const formattedText = formatHexString(drvKey, 16);
+    // `noJob` is never assigned: keyDbKeyText gets a null string (bug 13), '' here.
+    const noJob = '';
+    let key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\KeyList');
+    let record = key.GetValue(formattedText);
+    if (record === null) {
+      const tip = 'Drive Key NOT in KeyDB ' + '\r\n' + 'Key is: ' + formattedText;
+      this.mainToolTip.SetToolTip(this.keyVerifiedPictureBox, tip);
+      this.mainToolTip.SetToolTip(this.mtkVerifiedPictureBox, tip);
+      this.keyVerifiedPictureBox.Visible = true;
+      this.keyNotFoundPictureBox.Visible = false;
+      this.mtkVerifiedPictureBox.Visible = true;
+      this.mtkNotFoundPictureBox.Visible = false;
+      this.keyDbKeyText = noJob;
+      this.mtkDvdKeyStatusLabel.Text = 'Verified';
+      this.keyDvdKeyStatusLabel.Text = 'Verified';
+      key.Close();
+      this.Cursor = Cursors.Arrow;
+      if (this.isFormReady === true)
+        this.logTextBox.AppendText(
+          '\r\n' +
+            'Key NOT in KeyDB ' +
+            '\r\n' +
+            'Key is: ' +
+            formattedText +
+            '\r\n' +
+            'Key has been tested and verified, thanks C4eva ! ' +
+            '\r\n',
+        );
+      return 1;
+    }
+    key.Close();
+    key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\' + record);
+    // An unset JobName leaves the original's uninitialised string: '' here.
+    const jobName = key.GetValue('JobName') ?? '';
+    const workingDir = key.GetValue('WorkingDir') ?? '';
+    const lastFile = key.GetValue('LastFile') ?? '';
+    record = key.GetValue('Index') ?? record;
+    const tip =
+      'Drive Key found in KeyDB (' + record + ' - ' + jobName + ')' + '\r\n' + 'Key is: ' + formattedText;
+    this.mainToolTip.SetToolTip(this.keyVerifiedPictureBox, tip);
+    this.mainToolTip.SetToolTip(this.mtkVerifiedPictureBox, tip);
+    this.keyVerifiedPictureBox.Visible = true;
+    this.keyNotFoundPictureBox.Visible = false;
+    this.mtkVerifiedPictureBox.Visible = true;
+    this.mtkNotFoundPictureBox.Visible = false;
+    if (lastFile !== '') this.loadLastFileMenuItem.Enabled = true;
+    this.openJobFolderMenuItem.Enabled = true;
+    this.jobHistoryMenuItem.Enabled = true;
+    this.openKeyDbRecordMenuItem.Enabled = true;
+    this.keyDbKeyText = noJob;
+    this.keyDbRecordIndex = record;
+    this.keyDbLastFile = lastFile;
+    this.keyDbWorkingDir = workingDir;
+    this.mtkDvdKeyStatusLabel.Text = 'Verified';
+    this.keyDvdKeyStatusLabel.Text = 'Verified';
+    key.Close();
+    this.Cursor = Cursors.Arrow;
+    if (this.isFormReady === true)
+      this.logTextBox.AppendText(
+        '\r\n' +
+          'Key found in KeyDB at record (' +
+          record +
+          ' - ' +
+          jobName +
+          ')' +
+          '\r\n' +
+          'Key is: ' +
+          formattedText +
+          '\r\n' +
+          'Key has been tested and verified, thanks C4eva ! ' +
+          '\r\n',
+      );
+  }
   return 1;
 };
 

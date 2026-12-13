@@ -1334,7 +1334,8 @@ Form1.prototype.HandleCk3cpMenuButton = async function (this: Form1, button: num
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 2) {
-      // Phase 6: UnlockSamsungDrive (as an operation)
+      // The menu's thread ran it at once; here it waits its turn as an operation, as a button's click does.
+      await this.runOperation(() => this.UnlockSamsungDrive());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 1 && this.ck3cpSubMenuIndex === 3) {

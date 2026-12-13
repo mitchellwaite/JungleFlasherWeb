@@ -2,11 +2,13 @@
 // synthetic patterns (never a real drive's), and the adapter's default version (1.0, in adapter.ts) is not a
 // real X360USB firmware version. The identity strings are JungleFlasher's own (Form1.h's detection probes
 // compare against them); the bytes the probes check (the barcode's 'D6' and 'CG', the model at INQUIRY [16..23])
-// are met so that DetectDriveMake finds each drive. The synthetic keys will not pass JungleFlasher's
-// VerifyDriveKey, so the Hitachi and Samsung probes see "key read succeeded, key not verified".
+// are met so that DetectDriveMake finds each drive. The Hitachi's synthetic key will not pass JungleFlasher's
+// VerifyDriveKey, so its probe sees "key read succeeded, key not verified"; the Samsung (phase 6) answers the key
+// challenge with the key in its flash, as the phat does, so its key verifies.
 
 import { inq7485_l, inq8385_cd } from '../../generated/data/form1_data';
 import { BENQ_0442_IDENTITY } from './benqimage';
+import { SAMSUNG_MS28_IDENTITY } from './samsungimage';
 import type { PhatOptions } from './phat';
 
 /** What a simulated drive is: an ATAPI drive, an ATA hard disk, or nothing on the channel. */
@@ -30,7 +32,7 @@ export interface DriveProfile {
   /**
    * A Lite-On phat's vendor mode, SPI flash and key challenge (phat.ts). Its flash holds a synthetic stock image;
    * the vendor intro (0x2A) answers 0x52, and only the Lite-On Erase (0x2E) plus a power cycle gets 0x72. With
-   * `model: 'benq'`, a BenQ's (the unlock, then 0x73).
+   * `model: 'benq'`, a BenQ's (the unlock, then 0x73); with `model: 'samsung'`, a Samsung's (a key write, then 0x70).
    */
   readonly phat?: PhatOptions;
 }
@@ -90,7 +92,6 @@ function withBarcode(base: DriveProfile, at: number, text: string): DriveProfile
 }
 
 const HITACHI_KEY = patternKey(0x5a, 0xa5);
-const SAMSUNG_KEY = patternKey(0xa5, 0x5a);
 
 export const PROFILES: Readonly<Record<string, DriveProfile>> = {
   // The sim's choice of default: a stock drive. Its vendor intro answers 0x52 (the key can be read) and the flash
@@ -133,7 +134,14 @@ export const PROFILES: Readonly<Record<string, DriveProfile>> = {
     benq: true,
     phat: { model: 'benq', image: 'blank' },
   }),
-  samsung: atapi('samsung', 'TSSTcorpDVD-ROM TS-H943Ams28', { samsungKey: SAMSUNG_KEY }),
+  // A Samsung TS-H943 MS28 with stock firmware (samsungimage.ts): its key comes from its flash's key records, and the
+  // Sammy unlock (a key write) puts it in vendor mode (status 0x70, a parallel flash).
+  samsung: atapi('samsung', SAMSUNG_MS28_IDENTITY, { phat: { model: 'samsung' } }),
+  // The same drive with blank flash (a bare PCB, or an erase not followed by a write): nothing but the boot ROM
+  // answers, and it takes the vendor intro at once.
+  'samsung-blank': atapi('samsung-blank', SAMSUNG_MS28_IDENTITY, {
+    phat: { model: 'samsung', image: 'blank' },
+  }),
   hitachi: atapi('hitachi', 'HL-DT-STDVD-ROM GDR3120L0047', { hitachiKey: HITACHI_KEY, modeB: true }),
   // The sim's assumption: a 0079 answers the Mode B probe and not the key read.
   'hitachi-79': atapi('hitachi-79', 'HL-DT-STDVD-ROM GDR3120L0079', { modeB: true }),

@@ -13,8 +13,10 @@ export * from './drive';
 export * from './kits';
 export * from './benqimage';
 export * from './phat';
+export * from './parallelflash';
 export * from './phatimage';
 export * from './profiles';
+export * from './samsungimage';
 export * from './spiflash';
 
 export interface MockBackend {

@@ -388,6 +388,7 @@ export class SimDrive {
         lbaLow: this.lbaLow,
         lbaMid: this.lbaMid,
         lbaHigh: this.lbaHigh,
+        device: this.device,
       };
       const handled = this.phat.command(cmd, regs);
       this.lbaLow = regs.lbaLow;
@@ -610,6 +611,9 @@ export class SimDrive {
     }
     if (p.hitachiKey && matches(cdb, CDB_HITACHI_KEY)) return { kind: 'in', data: p.hitachiKey.slice() };
     if (p.modeB && matches(cdb, CDB_HITACHI_MODE_B)) return { kind: 'none' };
+    // A Samsung with a running firmware reads its key from its flash (SimPhat.samsungKeyRead).
+    if (this.phat?.model === 'samsung' && this.phat.runs && matches(cdb, CDB_SAMSUNG_KEY))
+      return { kind: 'in', data: this.phat.samsungKeyRead() };
     if (p.samsungKey && matches(cdb, CDB_SAMSUNG_KEY)) return { kind: 'in', data: p.samsungKey.slice() };
     // A BenQ takes the 16 bytes as a block of its unlock (SimPhat.unlockBlock); a drive without its vendor mode
     // only accepts them.

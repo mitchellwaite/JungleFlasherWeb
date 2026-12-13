@@ -56,8 +56,11 @@ src/
                      phat key and the files it saves), dvdkey32.ts (the DVDKey32 button), lo83info.ts
                      (LO83info, Import Key File), dummy.ts (the Dummy buttons), benq.ts (the BenQ VAD6038: the unlock, its
                      flash in vendor mode 0x73, the dump's save, AutoFlashBenq),
-                     firmware.ts (FirmwareTool 32), keys.ts (Verify Key, the key database); index.ts loads
-                     them all. Later vendors get modules of their own beside phat.ts and benq.ts
+                     samsung.ts (the Samsung TS-H943: the Sammy unlock, its parallel flash in vendor mode
+                     0x70, the dump's save, AutoFlashSamsung, the drive key's save and write, the key sector
+                     repair), firmware.ts (FirmwareTool 32), keys.ts (Verify Key, the key database); index.ts
+                     loads them all. Later vendors get modules of their own beside phat.ts, benq.ts and
+                     samsung.ts
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
                      over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver

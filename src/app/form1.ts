@@ -31,6 +31,7 @@ import {
   saveFolder,
   SessionLogFile,
 } from '../storage/folders';
+import { memcmp } from '../firmware/mem';
 import { FirmwareSlot } from '../firmware/slot';
 import { Registry } from '../storage/registry';
 import { sleep } from '../time';
@@ -56,6 +57,8 @@ export function sessionHeader(now: Date): string {
 }
 
 // Why controls for what a browser can't do are disabled (docs/PLAN.md, decision 5).
+/** Form1_KeyDown's `blank`: Ctrl+Shift+F10 repairs a Samsung Source whose key is all zero. */
+const ZERO_KEY = new Uint8Array(16);
 const NO_PC_PORTS = "Not in the web version: a browser can't reach the PC's own ports.";
 const USB_ONLY = 'Always on in the web version: drives are reached through the X360USB PRO.';
 const NO_WIN_API = "Not in the web version: a browser can't reach drives through Windows. Port I/O is used.";
@@ -836,8 +839,20 @@ export class Form1 extends FormOf(design) {
       else this.ramPokeTransferRadioButton.Enabled = false;
     }
     // Ctrl+F9: LastPciBus, the PCI scan: dropped. Ctrl+F10: phase 8 (AddSourceKeyToDatabase).
-    // Ctrl+F12: phase 8 (ShowKeyDatabaseInNotepad). Ctrl+Shift+F1, Ctrl+Shift+F10: phase 6 (Samsung).
+    // Ctrl+F12: phase 8 (ShowKeyDatabaseInNotepad).
+    if (e.Shift && e.Control && e.KeyCode === Keys.F1)
+      await this.runOperation(() => this.SaveSamsungDriveKey());
     // Ctrl+Shift+F9, Ctrl+Shift+F11: phase 11 (SendBlankSlimPassword, LockSlimSpiStatus).
+    if (e.Shift && e.Control && e.KeyCode === Keys.F10) {
+      if (this.slotPointers[0]!.type !== 1) return;
+      if (memcmp(this.slotPointers[0]!.key, ZERO_KEY, 16) === 0) {
+        this.ListSamsungKeySectorKeys();
+        await this.RepairSamsungKeySector();
+      } else if (this.sourceKeyTextBox.Text === '') {
+        this.ListSamsungKeySectorKeys();
+        await this.RepairSamsungKeySector();
+      } else this.ListSamsungKeySectorKeys();
+    }
     if (e.Shift && e.Control && e.KeyCode === Keys.F12) this.usePortIoRadioButton.Enabled = true;
   }
 
