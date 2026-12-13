@@ -125,6 +125,9 @@ npm run build      # static site in dist/
 npm run test:hw    # tests against the real adapter, CK3i and drive (tests/hardware/README.md)
 ```
 
+To just run it, `start.bat` (Windows, double-click it) or `sh start.sh` (macOS, Linux) checks for Node.js,
+installs the packages the first time, starts the dev server and opens the app in the browser.
+
 With `?mock=liteon-phat` in the URL the app runs against a simulated X360USB PRO, without hardware: a
 stock phat, whose flash a Lite-On Erase opens (`liteon-phat-ixtreme` answers the vendor intro at once,
 `liteon-phat-blank` has an erased flash; `liteon-phat-74850c` and `liteon-phat-83850c` give their key to
