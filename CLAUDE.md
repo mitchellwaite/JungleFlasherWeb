@@ -64,16 +64,22 @@ src/
                      images), keycr.ts (Key C/R, ReadKeyFromModePage25), slim.ts (the Lite-On slims'
                      vendor layer, D4S and D5S), slimsecure.ts (their unlock passwords, secure channel and
                      key challenge), slimflash.ts (Slim Unlock, the D4S online dump and write), slimkey.ts
-                     (SlimKey), slimfw.ts (FirmwareTool 32's slim key sectors); index.ts loads them all.
-                     Later vendors get modules of their own beside phat.ts, slim.ts, benq.ts and samsung.ts
+                     (SlimKey), slimfw.ts (FirmwareTool 32's slim key sectors), hitachi.ts (the Hitachi
+                     GDR3120L: Mode B, the tray, the options, the 47/59 and 79 unlocks), hitachiflash.ts (its
+                     dumps, sector flash, auto-loads and sector diffs), hitachiop.ts (RunHitachiOperation),
+                     hitachifw.ts (its revision and firmware checksums, FirmwareTool 32's Hitachi parts);
+                     index.ts loads them all
   dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
                      over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver
-                     requests, the CK3i's Portio* IOCTLs), sim/ (the simulated adapter, drives and kits)
+                     requests, the CK3i's Portio* IOCTLs), sim/ (the simulated adapter, drives and kits;
+                     sim/hitachi.ts is the GDR3120L's firmware, from ixtreme-hitachi, and hitachiimage.ts
+                     its synthetic images)
   ata/               ata.ts: ata.cpp (register access, ATA and ATAPI PIO commands, its USB layer)
   firmware/          slot.ts (FirmwareSlot, the 0x958-byte record), the signatures, the genuine-firmware
                      hashes, the LT-Plus lookup, LTU keys, the slim key sector's cipher and drive hashes,
-                     memcmp/memcpy and paths for ported code
+                     hitachi.ts (the Hitachi checksums and revision tables), memcmp/memcpy and paths for
+                     ported code
   crypto/            aes.ts (crypto.cpp and the CBC wrappers), md5.ts (md5.cpp), hitachi.ts (Form1.cpp's
                      Hitachi firmware cipher, which also encrypts the BenQ unlock's blocks), slim.ts (the
                      slims' passwords and secure channel, shared by the app and the simulator)

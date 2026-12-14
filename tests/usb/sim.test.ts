@@ -578,3 +578,45 @@ describe('the profiles', () => {
     }
   });
 });
+
+describe('the Hitachi profiles', () => {
+  const identities: Record<string, string> = {
+    hitachi: 'HL-DT-STDVD-ROM GDR3120L0047',
+    'hitachi-32': 'HL-DT-STDVD-ROM GDR3120L0032',
+    'hitachi-36': 'HL-DT-STDVD-ROM GDR3120L0036',
+    'hitachi-40': 'HL-DT-STDVD-ROM GDR3120L0040',
+    'hitachi-46': 'HL-DT-STDVD-ROM GDR3120L0046',
+    'hitachi-58': 'HL-DT-STDVD-ROM GDR3120L0058',
+    'hitachi-59': 'HL-DT-STDVD-ROM GDR3120L0059',
+    'hitachi-47-modeb': 'HL-DT-STDVD-ROM GDR3120L0047',
+    'hitachi-47-ltplus': 'HL-DT-STDVD-ROM GDR3120L0047',
+    'hitachi-32-ltplus': 'HL-DT-STDVD-ROM GDR3120L0032',
+    'hitachi-78': 'HL-DT-STDVD-ROM GDR3120L0078',
+    'hitachi-79': 'HL-DT-STDVD-ROM GDR3120L0079',
+    'hitachi-79-ltplus': 'HL-DT-STDVD-ROM GDR3120L0079',
+    'hitachi-79-nokey': 'HL-DT-STDVD-ROM GDR3120L0079',
+    'hitachi-79-unlockcd': 'HL-DT-STDVD-ROM GDR3120L0079',
+  };
+  for (const [name, identity] of Object.entries(identities)) {
+    it(`${name} answers INQUIRY with its revision (the control byte 0xC0, as outside Mode B)`, async () => {
+      const { host } = await opened(name);
+      const r = await host.atapiIn([0x12, 0, 0, 0, 96, 0xc0, 0, 0, 0, 0, 0, 0], 0x200);
+      expect(r.status).toBe(0x50);
+      expect(text(r.data.subarray(8, 36))).toBe(identity);
+    });
+  }
+
+  it('a Hitachi in normal mode refuses an INQUIRY without the control byte, and Mode B lifts it', async () => {
+    const { host } = await opened('hitachi');
+    const plain = await host.atapiIn([0x12, 0, 0, 0, 36, 0, 0, 0, 0, 0, 0, 0], 0x200);
+    expect(plain.status).toBe(0x51);
+    expect((await host.atapiIn(MODE_B, 0)).status).toBe(0x50);
+    expect((await host.atapiIn([0x12, 0, 0, 0, 36, 0, 0, 0, 0, 0, 0, 0], 0x200)).data).toHaveLength(36);
+  });
+
+  it('generic-atapi refuses the vendor probes', async () => {
+    const { host } = await opened('generic-atapi');
+    expect((await host.atapiIn(HITACHI_KEY, 0x200)).status).toBe(0x51);
+    expect((await host.atapiIn(MODE_B, 0)).status).toBe(0x51);
+  });
+});

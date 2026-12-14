@@ -37,16 +37,14 @@ CK3i.
 
 For a Samsung TS-H943 the app has JungleFlasher's Samsung path: the Sammy UnLock button, the parallel flash
 in vendor mode (flash ID, read, erase, write, verify), the dump, the auto-flash, FirmwareTool 32 for its
-images, the key's save and write, and the key-sector repair. It runs end to end on the simulator. On real
-hardware, only a bare PCB with blank flash has been tried so far: the intro, flash ID and reads worked, and
-the write stopped partway (the board stopped answering). A full end-to-end test on a working drive is still
-to come.
+images, the key's save and write, and the key-sector repair. It runs end to end on the simulator, and on a
+working drive: read, erase, write and verify, with several firmware versions.
 
 The key database and the rest of FirmwareTool 32 are in (phase 8): the Key DataBase Viewer (search, delete,
 Job History, Open Job File, and the CSV export and import in desktop JungleFlasher's format), the Source key's
 and the Key DB menu's items (Load Last File, Open Job Folder, Job History, Ctrl+F10, and Ctrl+F12's text
 view), Update Serial Info for a Lite-On dummy's barcodes, Kreon images, and Load RGH Exports (Key C/R) for an
-LTU or LTU2 Target, whose drive steps on the slims wait for phase 11. Then comes Hitachi.
+LTU or LTU2 Target, whose drive steps on the slims wait for phase 11.
 
 The Lite-On slims are in (phase 11): the DG-16D4S and DG-16D5S on MTK Flash 32 (the Slim Unlock button, intro,
 flash ID, read, erase, write, the SPI lock, the D4S's online dump), SlimKey on DVDKey 32, FirmwareTool 32's
@@ -56,6 +54,14 @@ stock DG-16D4S 0225, SlimKey, the vendor intro, the SPI status and the outro wor
 Key C/R builds an LTU2 image from the console's Key.bin and C-R.bin with the drive's RAM data; an LTU2 drive whose
 controller is a phat's is read in Phat mode (the drive off for the Intro, switched on during its retry), and its
 dump holds the console's key.
+
+The Hitachi-LG GDR-3120L is ported (phase 7), on the Hitachi GDR3120 tab in Port I/O mode: detection and the key
+check, Mode B, the revision, the tray, the 47/59 unlock and the 79 Unlock CD (automatic and manual), the
+dump (Classic and RAM Upload), Manual and Auto Spoof, Flash LT-Plus, Restore to Stock, Fix Checksum and Free
+Flash, and FirmwareTool 32 for Hitachi images (encrypted ones included, and the encrypted `Hit_CFW.e.bin`). It
+runs end to end on the simulator, whose drive follows the GDR3120L's own firmware. On a real 0046 the dump
+works; Flash LT-Plus can't find its firmware yet (the auto-load looks in the working folder's `firmware` folder).
+It is still in progress.
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from
@@ -139,7 +145,10 @@ installs the packages the first time, starts the dev server and opens the app in
 With `?mock=liteon-phat` in the URL the app runs against a simulated X360USB PRO, without hardware: a
 stock phat, whose flash a Lite-On Erase opens (`liteon-phat-ixtreme` answers the vendor intro at once,
 `liteon-phat-blank` has an erased flash; `liteon-phat-74850c` and `liteon-phat-83850c` give their key to
-DVDKey32 and LO83info, with `&kit=ck3i` for the half tray and DVDKey32's serial line). The other simulated drives are `benq` (a VAD6038 0442: the Benq button unlocks it), `benq-blank`, `samsung` (a TS-H943 MS28: the Sammy button unlocks it), `samsung-blank` (a bare PCB: the Intro button reaches its boot ROM), `liteon-slim`, `liteon-slim2`, `hitachi`, `hitachi-79`,
+DVDKey32 and LO83info, with `&kit=ck3i` for the half tray and DVDKey32's serial line). The other simulated drives are `benq` (a VAD6038 0442: the Benq button unlocks it), `benq-blank`, `samsung` (a TS-H943 MS28: the Sammy button unlocks it), `samsung-blank` (a bare PCB: the Intro button reaches its boot ROM), `liteon-slim`, `liteon-slim2`, `hitachi` (a stock 0047; also `hitachi-32`, `-36`, `-40`, `-46`, `-58`,
+`-59`, `-78` and `-79`), `hitachi-47-ltplus`, `hitachi-32-ltplus` and `hitachi-79-ltplus` (LT-Plus: Mode B at a
+power-on with the tray half open), `hitachi-47-modeb` and `hitachi-79-nokey` (Mode B at power-on),
+`hitachi-79-unlockcd` (the 79 Unlock CD in the tray), `generic-atapi` (a drive that takes no vendor command),
 `hdd` and `no-drive`; add `&adapter=badass` (or `both`) for the Bad Ass, and `&granted=0` to start as if
 the adapter had never been picked. `&kit=ck3i`, `ck3pro` or `both` adds simulated kits wired to the drive
 (`&kitgranted=0`: not yet picked); `jfSim.kits.ck3proLcd.pressButton(n)` in the console presses the CK3

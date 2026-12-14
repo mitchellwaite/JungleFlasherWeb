@@ -25,3 +25,7 @@ import './keycr';
 import './slimfw';
 import './slimkey';
 import './slimflash';
+import './hitachi';
+import './hitachifw';
+import './hitachiflash';
+import './hitachiop';

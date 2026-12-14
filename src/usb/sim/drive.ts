@@ -6,6 +6,7 @@
 // the real drive's behaviour is not known are marked "sim's choice".
 
 import { timeGetTime } from '../../time';
+import { SimHitachi, type HitachiTray } from './hitachi';
 import { SimPhat, type PhatOptions } from './phat';
 import { SimSlimSecure, defaultBlock } from './slimsecure';
 import { type DriveProfile, INQUIRY_LENGTH } from './profiles';
@@ -45,13 +46,17 @@ export interface SimDriveOptions {
    * has either (the profile `liteon-phat` and its variants) is a phat.
    */
   phat?: PhatOptions;
+  /** How long the tray takes to open fully, ms. Default 0. */
+  trayOpenMs?: number;
 }
 
+type CheckResult = { kind: 'check'; key: number; asc: number; ascq?: number };
 type CdbResult =
-  | { kind: 'none' }
-  | { kind: 'in'; data: Uint8Array }
-  | { kind: 'out'; length: number; done: (data: Uint8Array) => void | Uint8Array }
-  | { kind: 'check'; key: number; asc: number; ascq?: number };
+  | { kind: 'none'; busyMs?: number }
+  | { kind: 'in'; data: Uint8Array; busyMs?: number }
+  | { kind: 'out'; length: number; done: (data: Uint8Array) => void | Uint8Array | CheckResult }
+  | CheckResult
+  | { kind: 'hang' };
 
 type Phase = 'idle' | 'cdb' | 'in' | 'out';
 
@@ -94,12 +99,19 @@ export class SimDrive {
    * any other drive. Its `unlocked` flag is for the slim's vendor mode (SimPhat's slim model).
    */
   readonly slimSecure: SimSlimSecure | null;
+  /** The Hitachi-LG GDR-3120L's firmware (hitachi.ts), or null for any other drive. */
+  readonly hitachi: SimHitachi | null;
   /** How long BSY is held after power comes on. */
   powerUpMs: number;
   /** Drive power (a kit switches it: kits.ts). Off: the drive reads as absent and ignores everything. */
   private poweredOn = true;
-  /** The tray state, for tests to read (no ATAPI answer reports it). It only moves while powered. */
-  private trayIsOpen = false;
+  /** The tray's position, for tests to read. It only moves while powered. `opening` is when an open command began. */
+  private trayPosition: HitachiTray = 'closed';
+  private trayOpeningSince = 0;
+  /** How long the tray takes to open fully, ms (default 0: at once). Cutting the power sooner leaves it half open. */
+  trayOpenMs: number;
+  /** The firmware has hung (an uploaded routine never ended its command): busy until the power is cycled. */
+  private hung = false;
 
   private error = 0;
   private features = 0;
@@ -126,7 +138,7 @@ export class SimDrive {
   // Data-out: the length the command wants, what has been collected, and its completion.
   private outTotal: Uint8Array = new Uint8Array(0);
   private outPos = 0;
-  private outDone: ((data: Uint8Array) => void | Uint8Array) | null = null;
+  private outDone: ((data: Uint8Array) => void | Uint8Array | CheckResult) | null = null;
   private block: Uint8Array = new Uint8Array(0);
   private blockPos = 0;
   private sense = new Uint8Array(18);
@@ -135,7 +147,15 @@ export class SimDrive {
     this.profile = profile;
     this.busyMs = options.busyMs ?? 0;
     this.vendorStatus = options.vendorStatus ?? null;
-    this.powerUpMs = options.powerUpMs ?? 0;
+    this.powerUpMs = options.powerUpMs ?? profile.hitachi?.powerUpMs ?? 0;
+    this.trayOpenMs = options.trayOpenMs ?? 0;
+    this.hitachi = profile.hitachi
+      ? new SimHitachi(profile.hitachi, {
+          tray: () => this.trayState,
+          openTray: () => this.openTray(),
+          closeTray: () => this.closeTray(),
+        })
+      : null;
     this.phat = profile.phat || options.phat ? new SimPhat({ ...profile.phat, ...options.phat }) : null;
     this.slimSecure = profile.slimSecure ? new SimSlimSecure(profile.slimSecure) : null;
     // A slim's two sides are one drive: a correct unlock password opens its vendor mode, and the vendor side's key
@@ -205,8 +225,28 @@ export class SimDrive {
     return this.poweredOn;
   }
 
+  /** The tray's position now: an opening tray is half open until `trayOpenMs` has passed. */
+  get trayState(): HitachiTray {
+    if (
+      this.trayPosition === 'open' &&
+      this.trayOpenMs > 0 &&
+      timeGetTime() - this.trayOpeningSince < this.trayOpenMs
+    )
+      return 'half';
+    return this.trayPosition;
+  }
+
+  /** The tray is fully open (not closed and not half open). */
   get trayOpen(): boolean {
-    return this.trayIsOpen;
+    return this.trayState === 'open';
+  }
+
+  /** Stop the tray half way, as a power cut during its move does (a test or a kit's half tray). */
+  halfOpenTray(): void {
+    if (!this.poweredOn) return;
+    this.trayPosition = 'half';
+    this.phat?.trayMoved(true);
+    this.hitachi?.trayMoved('half');
   }
 
   /**
@@ -216,10 +256,13 @@ export class SimDrive {
    */
   setPowered(on: boolean): void {
     if (on === this.poweredOn) return;
+    if (!on) this.trayPosition = this.trayState; // a tray still opening stays where it was
     this.poweredOn = on;
     if (!on) return;
     this.vendorStatus = null;
-    this.phat?.powerCycle(this.trayIsOpen);
+    this.hung = false;
+    this.hitachi?.powerCycle(this.trayState);
+    this.phat?.powerCycle(this.trayPosition !== 'closed');
     this.slimSecure?.powerCycle();
     this.resetPending = false;
     this.phase = 'idle';
@@ -253,16 +296,23 @@ export class SimDrive {
   /** Open the tray; nothing happens while the drive is unpowered. */
   openTray(): void {
     if (!this.poweredOn) return;
-    const was = this.trayIsOpen;
-    this.trayIsOpen = true;
-    if (!was) this.phat?.trayMoved(true);
+    const was = this.trayPosition !== 'closed';
+    this.trayPosition = 'open';
+    this.trayOpeningSince = timeGetTime();
+    if (!was) {
+      this.phat?.trayMoved(true);
+      this.hitachi?.trayMoved('open');
+    }
   }
 
   closeTray(): void {
     if (!this.poweredOn) return;
-    const was = this.trayIsOpen;
-    this.trayIsOpen = false;
-    if (was) this.phat?.trayMoved(false);
+    const was = this.trayPosition !== 'closed';
+    this.trayPosition = 'closed';
+    if (was) {
+      this.phat?.trayMoved(false);
+      this.hitachi?.trayMoved('closed');
+    }
   }
 
   private get atapi(): boolean {
@@ -275,7 +325,7 @@ export class SimDrive {
   }
 
   private isBusy(): boolean {
-    return timeGetTime() < this.busyUntil;
+    return this.hung || timeGetTime() < this.busyUntil;
   }
 
   private busyFor(command: number): void {
@@ -452,6 +502,7 @@ export class SimDrive {
         else this.abort();
         break;
       case 0x08: // DEVICE RESET
+        this.hitachi?.hostReset();
         this.setSignature();
         this.error = 0x01;
         this.resetPending = true;
@@ -527,7 +578,7 @@ export class SimDrive {
     this.lbaHigh = len >> 8;
   }
 
-  private startOut(length: number, done: (data: Uint8Array) => void | Uint8Array): void {
+  private startOut(length: number, done: (data: Uint8Array) => void | Uint8Array | CheckResult): void {
     this.outTotal = new Uint8Array(length);
     this.outPos = 0;
     this.outDone = done;
@@ -545,7 +596,8 @@ export class SimDrive {
       // Data `done` returns is what the drive sends next, a data-in phase straight after the data-out (the slim's
       // flash dump: slimsecure.ts).
       const follow = done?.(this.outTotal);
-      if (follow && follow.length > 0) this.startIn(follow, 0, true);
+      if (follow && !(follow instanceof Uint8Array)) this.checkCondition(follow.key, follow.asc, follow.ascq);
+      else if (follow && follow.length > 0) this.startIn(follow, 0, true);
       else this.complete();
       return;
     }
@@ -557,6 +609,11 @@ export class SimDrive {
   }
 
   private executeCdb(): void {
+    // The Hitachi's firmware rebuilds its sense data at the end of every command from that command's error
+    // (`atapi_send_status` calls `sense_clear` first), so a command that succeeds leaves no sense; REQUEST SENSE
+    // reports the command before it. The other drives keep a failure's sense until a REQUEST SENSE reads it (the
+    // sim's choice: their firmware isn't known).
+    if (this.hitachi && this.cdb[0] !== 0x03) this.clearSense();
     const result = this.runCdb(this.cdb);
     this.block = new Uint8Array(0);
     this.blockPos = 0;
@@ -574,12 +631,23 @@ export class SimDrive {
       case 'check':
         this.checkCondition(result.key, result.asc, result.ascq);
         break;
+      case 'hang':
+        this.complete();
+        this.hung = true;
+        break;
     }
     this.busyFor(0xa0);
+    if ((result.kind === 'none' || result.kind === 'in') && result.busyMs)
+      this.busyUntil = timeGetTime() + result.busyMs;
   }
 
   private runCdb(cdb: Uint8Array): CdbResult {
     const p = this.profile;
+    // The Hitachi's own firmware answers every command but REQUEST SENSE (hitachi.ts).
+    if (this.hitachi) {
+      const answer = this.hitachi.run(cdb);
+      if (answer) return answer;
+    }
     // The slims' own commands first: their MODE SELECT pages and the unlock, ahead of the phat's key challenge.
     if (this.slimSecure) {
       const handled = this.slimSecure.run(cdb, p.inquiry ?? new Uint8Array(INQUIRY_LENGTH), (data) =>
@@ -692,6 +760,7 @@ export class SimDrive {
   }
 
   private identifyPacketDevice(): Uint8Array {
+    if (this.hitachi) return this.hitachi.identifyPacket();
     const identity = this.profile.identity ?? ' '.repeat(28);
     const data = new Uint8Array(512);
     const view = new DataView(data.buffer);

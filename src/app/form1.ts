@@ -79,6 +79,9 @@ export class Form1 extends FormOf(design) {
   hitachiRevisionText = '';
   hitachiTransferMethod = 0;
   hitachiTransferMethodText = '';
+  /** 0 WinAPI, 1 Port I/O (ReadHitachiOptions); the web version has only Port I/O (decision 5). */
+  hitachiAccessMethod = 1;
+  hitachiAccessMethodText = '';
   isHackerMode = false;
   isKeyDbDisabled = false;
   // The X360USB PRO and Bad Ass (Form1.h).

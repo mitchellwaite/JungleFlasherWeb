@@ -104,9 +104,9 @@ describe('DetectDriveMake', () => {
     expect(form.logTextBox.Text).toContain('Drive is Hitachi.. \r\n');
     expect(form.logTextBox.Text).not.toContain('78/79');
     expect(form.hitachiRev47RadioButton.Checked).toBe(true);
-    // The key is not verified yet (phase 7): nothing about it is logged.
-    expect(form.logTextBox.Text).not.toContain('Drive key');
-    expect(form.logTextBox.Text).not.toContain('Key ');
+    // The simulated drive answers the key challenge from its key slot (src/usb/sim/hitachi.ts), so its key verifies.
+    expect(form.logTextBox.Text).toContain('Key has been tested and verified, thanks C4eva ! \r\n');
+    expect(form.keyDvdKeyStatusLabel.Text).toBe('Verified');
   });
 
   it('knows a Hitachi 0078/0079 by the Mode B probe', async () => {
@@ -263,5 +263,125 @@ describe('the barcode is looked up in the key database', () => {
     expect(form.keyNotFoundPictureBox.element.hidden).toBe(false);
     expect(form.keyDvdKeyStatusLabel.Text).toBe('Not Found');
     expect(form.jobHistoryMenuItem.Enabled).toBe(false);
+  });
+});
+
+describe('Hitachi detection with the key database', () => {
+  const log = (form: Form1): string => form.logTextBox.Text;
+  const KEY_TEXT = '5AA55AA55AA55AA55AA55AA55AA55AA5';
+
+  async function detected(query = 'mock=hitachi'): Promise<Form1> {
+    const { form } = await startForm(query);
+    form.logTextBox.Text = '';
+    return form;
+  }
+
+  it('a key the drive does not verify: still a Hitachi, with nothing logged about the key but the failed stage', async () => {
+    const form = await detected();
+    const verify = vi.spyOn(form, 'VerifyDriveKey');
+    // A drive that refuses the key challenge (a drive whose key slot doesn't hold the key it was read as).
+    verify.mockImplementation(async () => {
+      form.logTextBox.AppendText('\r\nStage 1 failed\r\n');
+      return 0;
+    });
+    expect(await form.DetectHitachiAndCheckKeyDb()).toBe(1);
+    expect(verify).toHaveBeenCalledTimes(1);
+    // Only VerifyDriveKey's own line: nothing about the key, the database or the pictures.
+    expect(log(form)).toBe('\r\nStage 1 failed\r\n');
+  });
+
+  it('the simulated drive verifies its own key (the key challenge from its key slot)', async () => {
+    const form = await detected();
+    expect(await form.DetectHitachiAndCheckKeyDb()).toBe(1);
+    expect(log(form)).toContain('Key NOT in KeyDB \r\nKey is: ' + KEY_TEXT + '\r\n');
+    expect(form.keyDvdKeyStatusLabel.Text).toBe('Verified');
+  });
+
+  it('a key that verifies and is not in the database: "Drive key", the pictures, "Key NOT in KeyDB"', async () => {
+    const form = await detected();
+    vi.spyOn(form, 'VerifyDriveKey').mockResolvedValue(1);
+    expect(await form.DetectHitachiAndCheckKeyDb()).toBe(1);
+    expect(log(form)).toBe(
+      'Drive key ' +
+        KEY_TEXT +
+        '\r\n\r\nKey NOT in KeyDB \r\nKey is: ' +
+        KEY_TEXT +
+        '\r\nKey has been tested and verified, thanks C4eva ! \r\n',
+    );
+    expect(form.keyVerifiedPictureBox.element.hidden).toBe(false);
+    expect(form.keyNotFoundPictureBox.element.hidden).toBe(true);
+    expect(form.mtkVerifiedPictureBox.element.hidden).toBe(false);
+    expect(form.mtkNotFoundPictureBox.element.hidden).toBe(true);
+    expect(form.keyDvdKeyStatusLabel.Text).toBe('Verified');
+    expect(form.mtkDvdKeyStatusLabel.Text).toBe('Verified');
+    expect(form.keyDbKeyText).toBe('');
+    expect(form.openKeyDbRecordMenuItem.Enabled).toBe(false);
+  });
+
+  it('a key in the database: the record, its job, the menu items and the log', async () => {
+    const form = await detected();
+    vi.spyOn(form, 'VerifyDriveKey').mockResolvedValue(1);
+    let key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\KeyList');
+    key.SetValue(KEY_TEXT, '7');
+    key.Close();
+    key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\7');
+    key.SetValue('JobName', 'Job A');
+    key.SetValue('WorkingDir', 'C:\\Jobs\\A');
+    key.SetValue('LastFile', 'Hit-OFW.bin');
+    key.SetValue('Index', '7');
+    key.Close();
+    expect(await form.DetectHitachiAndCheckKeyDb()).toBe(1);
+    expect(log(form)).toBe(
+      'Drive key ' +
+        KEY_TEXT +
+        '\r\n\r\nKey found in KeyDB at record (7 - Job A)\r\nKey is: ' +
+        KEY_TEXT +
+        '\r\nKey has been tested and verified, thanks C4eva ! \r\n',
+    );
+    expect(form.keyDbRecordIndex).toBe('7');
+    expect(form.keyDbLastFile).toBe('Hit-OFW.bin');
+    expect(form.keyDbWorkingDir).toBe('C:\\Jobs\\A');
+    expect(form.loadLastFileMenuItem.Enabled).toBe(true);
+    expect(form.openJobFolderMenuItem.Enabled).toBe(true);
+    expect(form.jobHistoryMenuItem.Enabled).toBe(true);
+    expect(form.openKeyDbRecordMenuItem.Enabled).toBe(true);
+    expect(form.keyVerifiedPictureBox.element.hidden).toBe(false);
+  });
+
+  it('a record without a LastFile leaves Load Last File disabled', async () => {
+    const form = await detected();
+    vi.spyOn(form, 'VerifyDriveKey').mockResolvedValue(1);
+    let key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\KeyList');
+    key.SetValue(KEY_TEXT, '3');
+    key.Close();
+    key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\3');
+    key.SetValue('JobName', 'Job C');
+    key.Close();
+    await form.DetectHitachiAndCheckKeyDb();
+    expect(form.loadLastFileMenuItem.Enabled).toBe(false);
+    expect(form.openKeyDbRecordMenuItem.Enabled).toBe(true);
+    expect(form.keyDbRecordIndex).toBe('3');
+  });
+
+  it('while the form is not ready nothing is logged', async () => {
+    const form = await detected();
+    vi.spyOn(form, 'VerifyDriveKey').mockResolvedValue(1);
+    form.isFormReady = false;
+    expect(await form.DetectHitachiAndCheckKeyDb()).toBe(1);
+    expect(log(form)).toBe('');
+  });
+
+  it('a drive that refuses the key read is not a pre-78 Hitachi: 0, and VerifyDriveKey is not called', async () => {
+    const form = await detected('mock=hitachi-79');
+    const verify = vi.spyOn(form, 'VerifyDriveKey');
+    expect(await form.DetectHitachiAndCheckKeyDb()).toBe(0);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('DetectHitachi78Or79 is the Mode B probe: 1 when the drive takes it', async () => {
+    const form = await detected('mock=hitachi-79');
+    expect(await form.DetectHitachi78Or79()).toBe(1);
+    const other = await detected('mock=liteon-phat');
+    expect(await other.DetectHitachi78Or79()).toBe(0);
   });
 });

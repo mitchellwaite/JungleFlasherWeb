@@ -1383,21 +1383,21 @@ Form1.prototype.HandleCk3cpMenuButton = async function (this: Form1, button: num
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 3 && this.ck3cpSubMenuIndex === 1) {
-      // Phase 7: SendModeBAndRescan (as an operation)
+      await this.runOperation(() => this.SendModeBAndRescan());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 3 && this.ck3cpSubMenuIndex === 2) {
-      // Phase 7: RunUnlock79 (as an operation)
+      await this.runOperation(() => this.RunUnlock79());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 3 && this.ck3cpSubMenuIndex === 3) {
       this.restoreFirmwareRadioButton.Checked = true;
-      // Phase 7: RunHitachiOperation (as an operation)
+      await this.runOperation(() => this.RunHitachiOperation());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 3 && this.ck3cpSubMenuIndex === 4) {
       this.flashLtPlusRadioButton.Checked = true;
-      // Phase 7: RunHitachiOperation (as an operation)
+      await this.runOperation(() => this.RunHitachiOperation());
       await backToTitle();
       return;
     } else if (this.ck3cpMenuLevel === 3 && this.ck3cpMenuIndex === 4 && this.ck3cpSubMenuIndex === 1) {

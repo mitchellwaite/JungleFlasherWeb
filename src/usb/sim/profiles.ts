@@ -9,6 +9,8 @@
 import { inq7485_l, inq8385_cd } from '../../generated/data/form1_data';
 import { BENQ_0442_IDENTITY } from './benqimage';
 import { SAMSUNG_MS28_IDENTITY } from './samsungimage';
+import type { HitachiOptions } from './hitachi';
+import { hitachiRevisionById, type HitachiRevisionId } from './hitachiimage';
 import type { PhatOptions } from './phat';
 import {
   SIM_SLIM2_KEY,
@@ -50,15 +52,14 @@ export interface DriveProfile {
    * ATAPI side of app/slimsecure.ts. Its `unlocked` flag is what SimPhat's slim model reads.
    */
   readonly slimSecure?: SlimSecureOptions;
+  /**
+   * A Hitachi-LG GDR-3120L's firmware (hitachi.ts): the revision, stock or LT-Plus, the key, the Mode B pin, the disc.
+   * The drive answers every ATAPI command itself; `hitachiKey` and `modeB` are not used with it.
+   */
+  readonly hitachi?: HitachiOptions;
 }
 
 export const INQUIRY_LENGTH = 116;
-
-function patternKey(a: number, b: number): Uint8Array {
-  const key = new Uint8Array(16);
-  for (let i = 0; i < 16; i++) key[i] = i % 2 === 0 ? a : b;
-  return key;
-}
 
 /** INQUIRY data: 116 bytes, the fixed header, the identity at [8..35], spaces, and a barcode if given. */
 function buildInquiry(identity: string, barcode?: { at: number; text: string }): Uint8Array {
@@ -139,7 +140,15 @@ function withBarcode(base: DriveProfile, at: number, text: string): DriveProfile
   return { ...base, inquiry: buildInquiry(base.identity ?? '', { at, text }) };
 }
 
-const HITACHI_KEY = patternKey(0x5a, 0xa5);
+/** A Hitachi-LG GDR-3120L: the INQUIRY identity is JungleFlasher's for the revision; the firmware is hitachi.ts's. */
+function hitachiProfile(
+  name: string,
+  id: HitachiRevisionId,
+  rest: Partial<HitachiOptions> = {},
+): DriveProfile {
+  const revision = hitachiRevisionById(id).revision;
+  return atapi(name, 'HL-DT-STDVD-ROM GDR3120L' + revision, { hitachi: { revision: id, ...rest } });
+}
 
 export const PROFILES: Readonly<Record<string, DriveProfile>> = {
   // The sim's choice of default: a stock drive. Its vendor intro answers 0x52 (the key can be read) and the flash
@@ -268,9 +277,35 @@ export const PROFILES: Readonly<Record<string, DriveProfile>> = {
   'samsung-blank': atapi('samsung-blank', SAMSUNG_MS28_IDENTITY, {
     phat: { model: 'samsung', image: 'blank' },
   }),
-  hitachi: atapi('hitachi', 'HL-DT-STDVD-ROM GDR3120L0047', { hitachiKey: HITACHI_KEY, modeB: true }),
-  // The sim's assumption: a 0079 answers the Mode B probe and not the key read.
-  'hitachi-79': atapi('hitachi-79', 'HL-DT-STDVD-ROM GDR3120L0079', { modeB: true }),
+  // The Hitachi-LG GDR-3120L (phase 7, hitachi.ts): the drive's own firmware answers everything, from a synthetic image
+  // (hitachiimage.ts) with the key 5A A5 5A A5 ... in its key slot, so its key verifies. Stock drives start in normal
+  // mode (Mode B comes from E7 'HIT' 30 90 90 D0 01); the names say the revision.
+  //   hitachi              0047 stock (the default)        hitachi-47-modeb   0047 that powers on in Mode B (the pin low)
+  //   hitachi-32 -36 -40 -46 -58 -59   those stock         hitachi-47-ltplus  0047 with LT-Plus 2.0 (stealth, tray half open)
+  //   hitachi-32-ltplus    0032 LT-Plus 2.0 (no checksum hiding)
+  //   hitachi-78           0078 stock, key slot 0x4B00      hitachi-79        0079 stock, key slot 0x4C30
+  //   hitachi-79-ltplus    0079 LT-Plus 3.0                 hitachi-79-nokey  0079 with a blank key slot and the pin low (Mode B at power-on)
+  //   hitachi-79-unlockcd  0079 with the 79 Unlock CD in the tray
+  hitachi: hitachiProfile('hitachi', '0047'),
+  'hitachi-32': hitachiProfile('hitachi-32', '0032'),
+  'hitachi-36': hitachiProfile('hitachi-36', '0036'),
+  'hitachi-40': hitachiProfile('hitachi-40', '0040'),
+  'hitachi-46': hitachiProfile('hitachi-46', '0046'),
+  'hitachi-58': hitachiProfile('hitachi-58', '0058'),
+  'hitachi-59': hitachiProfile('hitachi-59', '0059'),
+  'hitachi-47-modeb': hitachiProfile('hitachi-47-modeb', '0047', { modeBPin: true }),
+  'hitachi-47-ltplus': hitachiProfile('hitachi-47-ltplus', '0047', { ltPlus: true }),
+  'hitachi-32-ltplus': hitachiProfile('hitachi-32-ltplus', '0032', { ltPlus: true }),
+  'hitachi-78': hitachiProfile('hitachi-78', '0078-4b00'),
+  // The sim's choice of key slot for the default 0079 (the images have four).
+  'hitachi-79': hitachiProfile('hitachi-79', '0079-4c30'),
+  'hitachi-79-ltplus': hitachiProfile('hitachi-79-ltplus', '0079-4c30', { ltPlus: true }),
+  'hitachi-79-nokey': hitachiProfile('hitachi-79-nokey', '0079-4c30', { key: null, modeBPin: true }),
+  'hitachi-79-unlockcd': hitachiProfile('hitachi-79-unlockcd', '0079-4c30', { disc: 'unlock79' }),
+  // A plain ATAPI drive with no vendor features at all: it answers INQUIRY, and refuses every vendor command, MODE SELECT
+  // and MODE SENSE with ILLEGAL REQUEST (05/20/00). What the Hitachi profiles stood in for before phase 7, in the tests
+  // that need a drive that takes none of a make's protocols.
+  'generic-atapi': atapi('generic-atapi', 'ACME    PLAIN-DVD-ROM   0001'),
   hdd: {
     name: 'hdd',
     kind: 'ata',

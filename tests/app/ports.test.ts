@@ -301,7 +301,7 @@ describe('attach and detach after load', () => {
 
 describe('the Bad Ass', () => {
   it('is detected and reset before the drive is identified', async () => {
-    const { form, mock } = await startForm('mock=hitachi&adapter=badass');
+    const { form, mock } = await startForm('mock=generic-atapi&adapter=badass');
     expect(form.logTextBox.Text).toContain('X360USB BAD ASS detected, Version 1.0\r\n\r\n');
     expect(form.logTextBox.Text).not.toContain('X360USB PRO detected');
     expect(form.keyPortDeviceLabel.Text).toBe('XECUTER X360USB BAD ASS\r\n( Ver 1.0 )');

@@ -21,6 +21,8 @@ import { MessageBox } from '../forms/messagebox';
 import { getDigestFromBuffer, getHashFromBuffer } from '../crypto/md5';
 import { FreeKey } from '../dialogs/freeKey';
 import { FormatAsciiText, FormatAsciiText32, FormatHexDump } from '../firmware/format';
+import { DecryptHitachiFirmware, EncryptHitachiFirmware } from '../crypto/hitachi';
+import { HITACHI_MODELS } from '../firmware/hitachi';
 import { GENUINE_FIRMWARE } from '../firmware/genuine';
 import { findLtPlusFile, ltPlusImageFor } from '../firmware/ltplus';
 import { DecodeLtuKey, EncodeLtuKey } from '../firmware/ltu';
@@ -314,8 +316,7 @@ async function benqKeyAndSerial(sl: FirmwareSlot, img: Uint8Array): Promise<bool
 Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number): Promise<number> {
   // ParseFirmwareImage: identifies the image in slotData[slot] (a Lite-On family's by its INQUIRY or its 256-byte
   // signature), fills slotPointers[slot] and logs what it found. Returns 0 for an image it can't parse, 2 to be
-  // called again (an encrypted Hitachi image, decrypted in place), 3 for a Kreon image, else 1. The Samsung,
-  // Hitachi, BenQ and Kreon branches keep their conditions; the Kreon branch's body is here, the others are the later phases'.
+  // called again (an encrypted Hitachi image, decrypted in place), 3 for a Kreon image, else 1.
   const sl = this.slotPointers[slot]!;
   // Bug 10 (docs/PLAN.md, "Bugs in the original"): the LT fix-up near the end tests the Target slot, whichever slot
   // is being parsed, so loading a dump after an LT-Plus target patches the dump in memory.
@@ -398,10 +399,74 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
       await this.RepairSamsungKeySector();
     }
   } else if (i === 0x20b2) {
-    // Phase 7 (Hitachi): the type 2 branch: the 0x3C000 scan for the INQUIRY and IDENTIFY strings (the
-    // "Inquiry string not found" and "Identify string not found" boxes), IdentifyHitachiFirmware(slot) for
-    // the subtype and its osig, the key at 0x4F00 (0x4B00, 0x4C30, 0x4D20 or 0x4E10 for the 0078 and 0079
-    // revisions), the serial at 0x4F80, the checksum at 0x3E7FC and the firmware version.
+    // The Hitachi GDR3120L: the INQUIRY and IDENTIFY are looked for again at 0x3C000 (the scan above, from 0x2000,
+    // found the INQUIRY only for the 0x20B2 test).
+    sl.type = 2;
+    for (i = 0x3c000; i < 0x3e000; i++) {
+      if (
+        img[i] === 5 &&
+        img[i + 1] === 0x80 &&
+        img[i + 2] === 0 &&
+        img[i + 3] === 0x32 &&
+        img[i + 5] === 0 &&
+        img[i + 7] === 0
+      )
+        break;
+    }
+    if (i === 0x3e000) {
+      await MessageBox.Show(
+        'Inquiry string not found',
+        'Parse Firmware',
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Exclamation,
+      );
+      return 0;
+    }
+    sl.inquiryOffset = i;
+    for (j = 0x3c000; j < 0x3e000; j++) {
+      if (
+        img[j] === 0xc0 &&
+        img[j + 1] === 0x85 &&
+        img[j + 2] === 0 &&
+        img[j + 3] === 0 &&
+        img[j + 4] === 0 &&
+        img[j + 5] === 0
+      )
+        break;
+    }
+    if (j === 0x3e000) {
+      await MessageBox.Show(
+        'Identify string not found',
+        'Parse Firmware',
+        MessageBoxButtons.OK,
+        MessageBoxIcon.Exclamation,
+      );
+      return 0;
+    }
+    sl.identifyOffset = j;
+    memcpy(sl.inquiry, img.subarray(i), 96);
+    memcpy(sl.spoofOsig, img.subarray(i + 8), 28);
+    memcpy(sl.identify, img.subarray(j), 180);
+    // An image that is none of the 15 revisions fails without a box (and the log's "Parse Failed !").
+    const model = this.IdentifyHitachiFirmware(slot);
+    if (model === 0) return 0;
+    sl.subtype = model;
+    const [hitOsig, hitKeyOffset] = HITACHI_MODELS[model - 1]!;
+    memcpy(sl.osig, hitOsig, 28);
+    sl.keyOffset = hitKeyOffset;
+    memcpy(sl.key, img.subarray(hitKeyOffset), 16);
+    memcpy(sl.serial, img.subarray(0x4f80), 20);
+    sl.serialOffset = 0x4f80;
+    sl.fwChecksum =
+      ((img[0x3e7ff]! << 24) | (img[0x3e7fe]! << 16) | (img[0x3e7fd]! << 8) | img[0x3e7fc]!) >>> 0;
+    if (img[0x37f0] !== 0xff) memcpy(sl.firmwareVersion, img.subarray(0x37f0), 32);
+    else if (img[0x3474] === 0xff) memcpy(sl.firmwareVersion, 'Stock', 5);
+    else if (img[0x3474] === 0) memcpy(sl.firmwareVersion, 'LT-Plus 3.0 ', 12);
+    else if (img[0x3445] === 0xfc) memcpy(sl.firmwareVersion, 'LT-Plus 2.0 ', 12);
+    else if (img[0x36b0] !== 0xff) memcpy(sl.firmwareVersion, 'LT-Plus 1.91', 12);
+    else if (img[0x3800] !== 0xff) memcpy(sl.firmwareVersion, 'LT-Plus 1.1 ', 12);
+    else if (img[0x3474] !== 0) memcpy(sl.firmwareVersion, 'LT-Plus 1.1 ', 12);
+    else memcpy(sl.firmwareVersion, 'Stock', 5);
   } else if (i === 0x2e00) {
     sl.type = 4;
     if (memcmp(img.subarray(0x2e00), inq7485_l, 36) === 0) {
@@ -635,9 +700,14 @@ Form1.prototype.ParseFirmwareImage = async function (this: Form1, slot: number):
       return 3;
     }
     if (memcmp(encHitachi, img, 32) === 0) {
-      // Phase 7 (Hitachi): "Encrypted Hitachi f/w detected", DecryptHitachiFirmware(img, img2, 0x40000)
-      // into the image, "DeCrypting " and return 2, which LoadFirmwareFile and LoadFirmwareBuffer answer
-      // by parsing the image again.
+      // The drive's own firmware cipher (src/crypto/hitachi.ts). Slot 2's image is the scratch the original decrypts
+      // into (it is the dump's slot, so a dump held there is lost, as in the original).
+      this.logTextBox.AppendText('Encrypted Hitachi f/w detected' + '\r\n');
+      const img2 = this.slotData[2]!.image;
+      DecryptHitachiFirmware(img, img2, 0x40000);
+      memcpy(img, img2, 0x40000);
+      this.logTextBox.AppendText('DeCrypting ' + '\r\n');
+      return 2;
     }
     if (memcmp(img.subarray(0x14100), fwSig7485_fb, 0x100) === 0) {
       sl.type = 4;
@@ -2070,9 +2140,32 @@ Form1.prototype.SaveTargetFirmware = async function (this: Form1): Promise<void>
     this.advTargetPathTextBox.Text = name;
   }
   if (target.type === 2) {
-    // Phase 7 (Hitachi): the box "Do you wish to save an Encrypted copy?" (Save Target, Yes/No, default No), and
-    // on Yes the save dialog for Hit_CFW.e.bin, "EnCrypted target f/w saved as: " and EncryptHitachiFirmware of
-    // the Target's image (through slot 3's image) into it.
+    // The box comes up whether or not the save above was done or cancelled.
+    const answer = await MessageBox.Show(
+      'Do you wish to save an Encrypted copy?',
+      'Save Target',
+      MessageBoxButtons.YesNo,
+      MessageBoxIcon.Question,
+      MessageBoxDefaultButton.Button2,
+    );
+    if (answer === DialogResult.Yes) {
+      const encHandle = await saveFileDialog({
+        filter: FIRMWARE_FILTER,
+        fileName: 'Hit_CFW.e.bin',
+        startIn: this.hasBackupFolder ? this.workingFolder : null,
+        log: this.logTextBox,
+      });
+      if (encHandle) {
+        const encName = encHandle.name;
+        // The original opens the file first, then encrypts the Target's image into slot 3's image and writes that.
+        EncryptHitachiFirmware(this.slotData[1]!.image, this.slotData[3]!.image, 0x40000);
+        if (!(await writeFileHandle(encHandle, this.slotData[3]!.image))) {
+          await MessageBox.Show(encName, "Can't open file", MessageBoxButtons.OK);
+          return;
+        }
+        this.logTextBox.AppendText('EnCrypted target f/w saved as: ' + encName + '\r\n');
+      }
+    }
   }
 };
 

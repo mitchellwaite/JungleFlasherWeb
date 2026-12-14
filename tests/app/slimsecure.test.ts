@@ -240,7 +240,7 @@ describe('the secure channel', () => {
   });
 
   it('logs "Stage 1 failed" when the drive answers neither MODE SELECT', async () => {
-    const { form, mock } = await startForm('mock=hitachi');
+    const { form, mock } = await startForm('mock=generic-atapi');
     void mock;
     form.logTextBox.Text = '';
     const out = new Uint8Array(16);
@@ -292,7 +292,7 @@ describe('the drive key', () => {
   });
 
   it('VerifySlimDriveKey logs "Stage 1 failed" when the drive takes no MODE SELECT', async () => {
-    const { form } = await startForm('mock=hitachi');
+    const { form } = await startForm('mock=generic-atapi');
     form.logTextBox.Text = '';
     expect(await form.VerifySlimDriveKey(SIM_SLIM2_KEY)).toBe(0);
     expect(form.logTextBox.Text).toBe('\r\nStage 1 failed\r\n');
@@ -326,7 +326,7 @@ describe('the drive key', () => {
   });
 
   it('WriteDriveKeySlim2 shows "Failed at Stage 1" when the drive takes no MODE SELECT', async () => {
-    const { form, boxes } = await startForm('mock=hitachi');
+    const { form, boxes } = await startForm('mock=generic-atapi');
     form.logTextBox.Text = '';
     await form.WriteDriveKeySlim2();
     expect(boxes).toEqual([{ text: 'Failed at Stage 1', caption: 'Set Drive Key' }]);

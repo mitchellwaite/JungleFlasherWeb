@@ -2,7 +2,7 @@
 // BytesToAsciiString, DetectDriveMake and its seven probes. Methods are added to Form1 (form1.ts) by module
 // augmentation, as in ports.ts. What a probe does once it has found its drive (VerifyDriveKey, the key
 // database, the Verified pictures) comes with that vendor's phase: the Samsung's is here (phase 6), the Hitachi's
-// waits for phase 7.
+// (phase 7).
 //
 // The Samsung probe logs and shows the drive key ("Key is: ...") as the original does, once the key has verified
 // on the drive; nothing else here logs key bytes.
@@ -431,10 +431,83 @@ Form1.prototype.DetectHitachiAndCheckKeyDb = async function (this: Form1): Promi
   cdb[10] = 0;
   cdb[11] = 16;
   if (await AtapiDataIn(cdb, 12, dev, 0x200, drvKey, done, 16, 1, ctx)) return 0;
-  // Phase 7 (Hitachi), with phase 8 (the key database): VerifyDriveKey(drvKey), and when it passes the lookup of
-  // the key in JF_KeyDB\KeyList, the "Drive key ..." and "Key found in KeyDB at record ..." log lines, the
-  // Verified pictures and their tool tips, the menu items and keyDbRecordIndex. The key is never logged here.
-  // Whether or not the key verified, the original returns 1 after a successful read.
+  // Whether or not the key verifies, a successful read is a Hitachi (as the Samsung's, bug 13: kept).
+  if ((await this.VerifyDriveKey(drvKey)) === 1) {
+    const formattedText = formatHexString(drvKey, 16);
+    if (this.isFormReady === true) this.logTextBox.AppendText('Drive key ' + formattedText + '\r\n');
+    let key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\KeyList');
+    let record = key.GetValue(formattedText);
+    // `noJob` is never assigned: keyDbKeyText gets a null string (bug 13), '' here.
+    const noJob = '';
+    if (record === null) {
+      const tip = 'Drive Key NOT in KeyDB ' + '\r\n' + 'Key is: ' + formattedText;
+      this.mainToolTip.SetToolTip(this.keyVerifiedPictureBox, tip);
+      this.mainToolTip.SetToolTip(this.mtkVerifiedPictureBox, tip);
+      this.keyVerifiedPictureBox.Visible = true;
+      this.keyNotFoundPictureBox.Visible = false;
+      this.mtkVerifiedPictureBox.Visible = true;
+      this.mtkNotFoundPictureBox.Visible = false;
+      this.keyDbKeyText = noJob;
+      this.mtkDvdKeyStatusLabel.Text = 'Verified';
+      this.keyDvdKeyStatusLabel.Text = 'Verified';
+      key.Close();
+      this.Cursor = Cursors.Arrow;
+      if (this.isFormReady === true)
+        this.logTextBox.AppendText(
+          '\r\n' +
+            'Key NOT in KeyDB ' +
+            '\r\n' +
+            'Key is: ' +
+            formattedText +
+            '\r\n' +
+            'Key has been tested and verified, thanks C4eva ! ' +
+            '\r\n',
+        );
+      return 1;
+    }
+    key.Close();
+    key = Registry.CurrentUser.CreateSubKey('JF_KeyDB\\' + record);
+    // An unset JobName leaves the original's uninitialised string: '' here.
+    const jobName = key.GetValue('JobName') ?? '';
+    const workingDir = key.GetValue('WorkingDir') ?? '';
+    const lastFile = key.GetValue('LastFile') ?? '';
+    record = key.GetValue('Index') ?? record;
+    const tip =
+      'Drive Key found in KeyDB (' + record + ' - ' + jobName + ')' + '\r\n' + 'Key is: ' + formattedText;
+    this.mainToolTip.SetToolTip(this.keyVerifiedPictureBox, tip);
+    this.mainToolTip.SetToolTip(this.mtkVerifiedPictureBox, tip);
+    this.keyVerifiedPictureBox.Visible = true;
+    this.keyNotFoundPictureBox.Visible = false;
+    this.mtkVerifiedPictureBox.Visible = true;
+    this.mtkNotFoundPictureBox.Visible = false;
+    if (lastFile !== '') this.loadLastFileMenuItem.Enabled = true;
+    this.openJobFolderMenuItem.Enabled = true;
+    this.jobHistoryMenuItem.Enabled = true;
+    this.openKeyDbRecordMenuItem.Enabled = true;
+    this.keyDbKeyText = noJob;
+    this.keyDbRecordIndex = record;
+    this.keyDbLastFile = lastFile;
+    this.keyDbWorkingDir = workingDir;
+    this.mtkDvdKeyStatusLabel.Text = 'Verified';
+    this.keyDvdKeyStatusLabel.Text = 'Verified';
+    key.Close();
+    this.Cursor = Cursors.Arrow;
+    if (this.isFormReady === true)
+      this.logTextBox.AppendText(
+        '\r\n' +
+          'Key found in KeyDB at record (' +
+          record +
+          ' - ' +
+          jobName +
+          ')' +
+          '\r\n' +
+          'Key is: ' +
+          formattedText +
+          '\r\n' +
+          'Key has been tested and verified, thanks C4eva ! ' +
+          '\r\n',
+      );
+  }
   return 1;
 };
 

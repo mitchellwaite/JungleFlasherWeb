@@ -19,12 +19,12 @@ reference was its `vs2010` branch, the same program in C++/CLI, which the decomp
 | 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | done on the simulator and with the CK3i (2026-12-12), the tray seen by the user (open, close and half tray, phase 9); the CK3 Pro on hardware is left |
 | 4 | Lite-On phat DG-16D2S: dump, spoof, write, keys, Lite-On Erase | done: on the simulator, and a full flash round trip on the user's DG-16D2S with the CK3i (2026-12-12); the comparison with desktop JungleFlasher is left. The slims are phase 11 now |
 | 5 | BenQ VAD6038: unlock, dump, spoof, write | done (2026-12-12): on the simulator, and end to end on the user's VAD6038 0442 (unlock, dump, auto-load and spoof LT-Plus 3.0, erase, write, verify, power cycle, read back). Started the same day, the user's choice: a BenQ is what they have to hand |
-| 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | in progress (2026-12-12): done on the simulator; on the user's bare PCB (blank flash) the Intro, flash ID and reads worked, and two writes stopped partway (the board stops answering). **No full end-to-end test yet: the user is to get a working drive to test with later** |
-| 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | not started |
+| 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | done (2026-12-13): on the simulator, and on a working drive the user tested: read, erase, write and verify of several firmware versions, with no problems (the earlier bare PCB's stalled writes were that board) |
+| 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | in progress (2026-12-14): done on the simulator, whose drive follows the GDR3120L's own firmware (`ixtreme-hitachi`); on the user's 0046 in Chrome the dump works, and Flash LT-Plus stops at its auto-load, which finds no firmware folder (the Options tab's firmware folder is next). Bugs 14 to 16 are kept until the user decides |
 | 8 | FirmwareTool 32 complete, the dialogs, the key database | done (2026-12-12): on the simulator and in the browser; Key C/R's steps on the slim drives wait for phase 11. It needs no drive of its own |
 | 9 | DVDKey 32, the rest | done but SlimKey (phase 11), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
 | 10 | Optional: Web Serial (a DVDKey32 probe on a COM port that isn't a kit's, Xtractors), offline app | not decided |
-| 11 | Lite-On slims: DG-16D4S, DG-16D5S, LTU, LTU2, SlimKey | in progress (2026-12-13): done on the simulator and in the browser; on the hardware (read-only), SlimKey, the vendor intro, the SPI status and the outro pass on the user's locked stock DG-16D4S 0225, and the LTU2 Key C/R path on their DG-16D5S 1532 PCB; no slim has been written yet. Parked 2026-12-12, started 2026-12-13 |
+| 11 | Lite-On slims: DG-16D4S, DG-16D5S, LTU, LTU2, SlimKey | done but one hardware test (2026-12-13): done on the simulator and in the browser; on the hardware, SlimKey, the vendor intro, the SPI status and the outro pass (read-only) on the user's locked stock DG-16D4S 0225. The LTU2 / DG-16D5S path (Slim2) is tested: the user ran its Key C/R and write outside this project, and its erase and write are the phat DG-16D2S's, which passed a full flash round trip in phase 4. **Only an unlocked DG-16D4S test is waiting** (the D4S unlock, online dump, erase and write); the user has no such drive yet. Parked 2026-12-12, started 2026-12-13 |
 
 ## Decisions
 
@@ -943,12 +943,15 @@ As phase 4: simulated BenQ and Samsung drives end to end (including a failed pac
 same dump giving the same `Benq_CFW.bin` / `Sam_CFW.bin` as desktop JungleFlasher, then on hardware with
 the user present, read-only first.
 
-### Where it stands (phase 6, 2026-12-12)
+### Where it stands (phase 6, 2026-12-13)
+
+**Done.** The user tested a working TS-H943 (2026-12-13): read, erase, write and verify worked for several
+firmware versions, with no problems. That run was the user's own, in the app; the notes below are from before it.
 
 **6a to 6d are done on the simulator. On hardware the read-only half worked on the user's bare TS-H943 PCB,
 whose flash was blank, and the write did not finish.**
 
-**Open: no full end-to-end test on hardware.** The PCB is probably faulty (the user's call), and the user is to
+**Was open until the user's test (2026-12-13): no full end-to-end test on hardware.** The PCB is probably faulty (the user's call), and the user is to
 get a working Samsung drive to test with later. That test still has to cover what no hardware has run yet:
 detection's key read and Verify Key on a running drive, the Sammy unlock (stages 1 to 3 and the intro after
 it; on the Bad Ass, `SendX360UsbCommand(88)` after each stage), a full write that verifies and boots, the
@@ -1093,6 +1096,67 @@ desktop JungleFlasher; on hardware with the user present: Mode B, Classic and RA
 with a desktop JungleFlasher dump, then LT-Plus on a drive with a verified backup. The 47/59 unlock's
 Port I/O "run" step differs from its WinAPI twin (a data-out MODE SELECT whose result is ignored); check
 on hardware that it unlocks.
+
+### Where it stands (2026-12-13)
+
+**Done on the simulator.** Everything in 7a to 7f is ported, Port I/O only, and every operation runs end to end
+on the simulator, through the buttons and the CK3 Pro's menu.
+
+**On hardware (the user, 2026-12-14):** reading a 0046 works in Chrome. Flash LT-Plus stops at its auto-load: it
+looks for `firmware\LTPlus-46-2.0.bin` in the working folder, where the original looks next to JungleFlasher.exe,
+and with no working folder (or a job folder) there is none. Not "done" until the flash paths work on a real drive;
+the fix is a firmware folder setting of its own (the Options tab, next).
+
+- `app/hitachi.ts`: Mode B (`SendHitachiModeBAndInquiry`, `SendModeBAndRescan`), the tray, `EjectDiscIfPresentPortIo`,
+  `ReadHitachiOptions`, `ReportHitachiRevision`, `SelectHitachiRevisionRadio`, the radio buttons' handlers, the
+  47/59 unlock and the 79 unlock (automatic and manual). `app/drives.ts`: `DetectHitachiAndCheckKeyDb`'s key check
+  and key database lookup.
+- `app/hitachiflash.ts`: `DumpHitachiFlash`, the Classic and RAM Upload dumps, `FlashHitachiSector` and its RAM
+  Upload body, `SaveAndLoadHitachiDump`, the LT-Plus and stock auto-loads, the four `Find*SectorDiffs`.
+  `app/hitachiop.ts`: `hitachiFlashButton_Click` and `RunHitachiOperation` (operations 0 to 6).
+- `app/hitachifw.ts`, `firmware/hitachi.ts` and the Hitachi branches of `app/firmware.ts`: the revision and firmware
+  checksums, `IdentifyHitachiFirmware`, `CopySourceKeyToTarget`, the type 2 parse, encrypted images and the
+  encrypted `Hit_CFW.e.bin`. The rest of FirmwareTool 32's Hitachi code (the info panels, the spoof, FreeKey's
+  Hitachi family) was already ported and checked correct.
+- `usb/sim/hitachi.ts` and `hitachiimage.ts`: the simulated GDR3120L, all 15 revisions, stock and LT-Plus, built from
+  the drive's annotated firmware in `D:\Documents\GitHub\ixtreme-hitachi` (each behaviour cites its label there;
+  what the firmware doesn't settle is marked "sim's choice"), and synthetic images that parse as each revision.
+  JungleFlasher's uploaded routines are recognised by their bytes and do what they do.
+- Tests: `tests/usb/simHitachi.test.ts`, `tests/app/hitachi.test.ts`, `hitachiFlash.test.ts`, `hitachiFw.test.ts`,
+  `hitachiOps.test.ts` and `hitachiFlows.test.ts`. Tests that need the real images read them from
+  `JF_HITACHI_FW` (default `../ixtreme-hitachi/build`) and are skipped without them: all 30 parse as their revision
+  and key slot, and their MD5s are the ones the auto-loads expect. The simulator never loads a real image.
+
+**Kept from the original** (each marked in the code): bugs 14 to 18; the Port I/O "HL" run's ignored result; every
+retry count and wait. One difference: `usePortIoRadioButton_CheckedChanged`
+doesn't take the adapter back from Windows (`02`, then a 200 ms wait) when Use Port I/O is checked, nor release
+it when unchecked: this page never hands the drive to Windows, and Use WinAPI can't be selected.
+
+**What the drive's firmware says** (from `ixtreme-hitachi`; what the simulator models):
+- Outside Mode B the drive takes only 17 ATAPI opcodes, E7 among them; START STOP UNIT needs Mode B, which is why
+  JungleFlasher asks to confirm Mode B with the tray. E7 itself has no Mode B test.
+- `E7 'HIT' 30 90 90 D0 01` sets Mode B at any time the drive answers: the firmware shows no window after power-on.
+  JungleFlasher's repeated CDB only rides over the drive's boot. Stock 0078/0079 also start in Mode B only with a
+  blank key slot; LT-Plus starts in Mode B with the tray half open at power-on.
+- The upload (`3B 06`) needs a flag only on 0047, 0059 and 0079 (0x5A5, 0x5A9, 0x5BD bit 0x10): JungleFlasher's
+  12-byte 47/59 unlock sets it (`bset 0x10`), the 79 Unlock CD's code does on stock 0079, and LT-Plus 0079 at a
+  half-tray power-on. 0032 to 0046, 0058 and 0078 take uploads without one.
+- Each read routine and the flash header end the command through their revision's `cmd_phase` address, so a wrong
+  revision radio leaves the drive hung until a power cycle ("Ram Upload - Execute Failed" after the timeout).
+- "Execute mode on" (the 8-byte MODE SELECT) tests byte 8 of the drive's response buffer, which the 8-byte list
+  doesn't reach: it is whatever the last command left. Right after a key check it makes the unlock a silent no-op;
+  every operation's `EjectDiscIfPresentPortIo` (TEST UNIT READY, REQUEST SENSE) comes first and clears it.
+- A stock drive holds its stock checksum at 0x3E7FC (CalculateFirmwareChecksum of JungleFlasher's `orig*.bin` equals
+  the constants AutoLoadLtPlusFirmware expects); JungleFlasher's own `orig*.bin` and `LTPlus-*.bin` hold 0 there.
+- On LT-Plus 2.0 the firmware's own copies of the flash are the stealth view, so a Classic dump reads as stock, as
+  JungleFlasher's box warns; the RAM Upload routine reads the chip.
+
+**Only a real drive can settle:** that the 47/59 unlock's Port I/O "HL" run unlocks; the stale-buffer effect above;
+whether the drive keeps or clears its sense after a good command (the firmware's `atapi_send_status` clears it, as
+the simulated Hitachi does); the 79 Unlock CD's pause window (the simulator's 100 to 1500 ms is its own choice); the
+LT-Plus half-tray timing; and the original's blind spot that `PioDataOut` (ata.cpp) returns once the data is sent
+without reading the final status, so a MODE SELECT the drive refuses after its data phase reads as success ("UnLocked!"
+whether or not it unlocked).
 
 ## Phase 8: FirmwareTool 32 complete, the dialogs, the key database
 
@@ -1278,6 +1342,11 @@ conversion in `SpoofTargetFromSource`; `DetectSlimDG16D5S`.
 
 ### Where it stands (2026-12-13)
 
+**Waiting on one test: an unlocked DG-16D4S** (the user's decision, 2026-12-13). The LTU2 / DG-16D5S (Slim2)
+code path was tested outside this project and its write is fine; Slim2's erase and write are the same as the
+phat DG-16D2S's, which passed a full flash round trip in phase 4. What no hardware has run yet is the D4S's
+own unlock, online dump, erase and write.
+
 **Done on the simulator and in the browser**, and the read-only path on a real DG-16D4S (below). Everything in
 11a and 11b is ported, and the Lite-On slim paths of FirmwareTool 32, DVDKey 32 and Key C/R are complete.
 
@@ -1429,7 +1498,9 @@ save or flash the wrong data, or hang.
     `hitachiFlashHeader_v` is patched in place (the port patches a copy, which is the same behaviour).
 18. The Port I/O functions return 0 ("success") when there are no ports; `SaveAndLoadHitachiDump`
     ignores its slot argument when a working folder is set; wrong texts (operation 6's "are a Match!",
-    the revision labels in two "Non-Stock" boxes, "Unlock" for the button that reads "Execute").
+    the revision labels in two "Non-Stock" boxes, "Unlock" for the button that reads "Execute", "Restore
+    Aborted" after the stability test of Manual Spoof, Auto Spoof, Fix Checksum and Free Flash, and Free
+    Flash's "Restore Firmware" caption).
 
 **Detection (phase 2, all kept)**
 
