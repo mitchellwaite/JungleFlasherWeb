@@ -230,7 +230,7 @@ describe('without an adapter', () => {
     expect(form.logTextBox.Text).not.toContain('attached');
   });
 
-  it('has hand cursors and a tool tip on the four pictures', async () => {
+  it("has hand cursors on the four pictures, and the original's tooltips (none)", async () => {
     const { form } = await startForm('mock=liteon-phat');
     for (const picture of [
       form.keyX360UsbMissingPictureBox,
@@ -239,7 +239,7 @@ describe('without an adapter', () => {
       form.mtkX360UsbFoundPictureBox,
     ]) {
       expect(picture.Cursor).toBe(Cursors.Hand);
-      expect(form.mainToolTip.GetToolTip(picture)).toMatch(/^Click to choose the X360USB PRO or Bad Ass/);
+      expect(form.mainToolTip.GetToolTip(picture)).toBe('');
     }
   });
 });

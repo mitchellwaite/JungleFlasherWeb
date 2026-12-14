@@ -1,7 +1,6 @@
 // Set Working Folder (WorkingFolder.h): Ctrl+F5's dialog for the folder job folders go in.
 
 import { FormOf } from '../forms/build';
-import { ToolTip } from '../forms/components';
 import { Keys } from '../forms/core';
 import { WorkingFolder as design } from '../generated/ui';
 import { pickFolder } from '../storage/folders';
@@ -13,10 +12,9 @@ export class WorkingFolder extends FormOf(design) {
   constructor() {
     super();
     // A browser can't open a folder from a typed path: the folder comes from the "..." button. Clearing
-    // the box still removes the working folder, as in the original.
+    // the box still removes the working folder, as in the original. The box has no tooltip, as in the original.
     this.folderPathTextBox.ReadOnly = true;
     this.folderPathTextBox.BackColor = '#ffffff';
-    new ToolTip().SetToolTip(this.folderPathTextBox, 'Pick the folder with the ... button.');
     this.folderPathTextBox.KeyDown.add((_s, e) => {
       if (e.KeyCode === Keys.Delete || e.KeyCode === Keys.Back) {
         this.folderPathTextBox.Text = '';

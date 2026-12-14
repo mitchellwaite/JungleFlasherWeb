@@ -78,6 +78,12 @@ window.addEventListener('pagehide', () => {
   form.Closed.invoke(form, EventArgs.Empty);
 });
 
+// npm run dev: the page doesn't reload itself when the code changes; a reload button shows (dev/reload.ts).
+if (import.meta.hot) {
+  const { watchForNewCode } = await import('./dev/reload');
+  watchForNewCode(form, import.meta.hot);
+}
+
 await form.showMain();
 const dialog = params.get('dialog');
 if (dialog && DIALOGS[dialog]) await DIALOGS[dialog]().ShowDialog(form);

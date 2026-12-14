@@ -792,8 +792,8 @@ Form1.prototype.EnableDvdKeyButtons = function (this: Form1): void {
 // The port options on DVDKey 32 and MTK Flash 32: Non IDE Ports, Via Ports Only and USB Only.
 //
 // They choose which of the PC's own ports JungleFlasher scans and whether its PortIO driver is loaded. The web
-// version has neither: the boxes are disabled with a tool tip, USB Only checked (form1.ts,
-// disableWhatABrowserCantDo, decision 5). Each handler keeps the original's form-ready test, the copy to the other
+// version has neither: the boxes are disabled with their original tooltips, USB Only checked and Via Ports Only
+// unchecked (form1.ts, disableWhatABrowserCantDo, decision 5). Each handler keeps the original's form-ready test, the copy to the other
 // tab's box and the enabling of the other boxes; dropped with the driver and the PC ports (decision 8) are
 // ClosePortio, RemoveDriver, InstallPortioDriver and the "PortIO unloaded." line, usbOnlySetting (the setting is
 // saved from the box itself, SaveSettingsAndSessionLog), the WinAPI radio button (always off here), and the

@@ -61,6 +61,7 @@ export class Form extends Control {
   #maximizeBox = true;
   #helpButton = false;
   #icon: string | null = null;
+  #reloadButton: HTMLButtonElement | null = null;
   #acceptButton: Button | null = null;
   #focused: Control | null = null;
   #dropTarget: Control | null = null;
@@ -204,6 +205,32 @@ export class Form extends Control {
     if (this.#acceptButton) this.#acceptButton.isDefault = false;
     this.#acceptButton = button;
     if (button) button.isDefault = true;
+  }
+
+  /**
+   * Not WinForms: JungleFlasherWeb's reload button, over the client area's top right corner (right of the main
+   * window's tabs), its place and look the theme's (`.jf-reload-button`). It isn't a control: the form's event
+   * handling, tab order and layout don't see it. dev/reload.ts shows it on the main window when the dev server
+   * has newer code; shown again, it takes the new tooltip and click handler. Only a reload removes it.
+   */
+  showReloadButton(title: string, onClick: () => void): void {
+    let button = this.#reloadButton;
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'jf-reload-button';
+      button.tabIndex = -1;
+      // Like a caption button: clicking it leaves the focus where it was, and the click isn't the form's.
+      button.addEventListener('mousedown', (e) => e.preventDefault());
+      this.#client.append(button);
+      this.#reloadButton = button;
+    }
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.onclick = (e) => {
+      e.stopPropagation();
+      onClick();
+    };
   }
 
   #renderChrome(): void {

@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asctime, Form1, sessionHeader } from '../../src/app/index';
 import { CheckState } from '../../src/forms/core';
 import { toAnsi } from '../../src/storage/folders';
 import { Registry } from '../../src/storage/registry';
+import { startForm } from './helpers';
 
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
 
 describe('Registry', () => {
   it('keeps values per key, with case-insensitive names', () => {
@@ -72,18 +74,54 @@ describe('Form1', () => {
     expect(key.GetValue('ioport')).toBe('-1');
   });
 
-  it('disables what a browser cannot do, with a tool tip', () => {
+  it("disables what a browser cannot do, keeping the original's tooltips", () => {
     const form = new Form1();
     form.disableWhatABrowserCantDo();
     expect(form.keyUsbOnlyCheckBox.Checked).toBe(true);
     expect(form.keyUsbOnlyCheckBox.Enabled).toBe(false);
     expect(form.useWinApiRadioButton.Enabled).toBe(false);
     expect(form.usePortIoRadioButton.Checked).toBe(true);
-    // The kit controls are the original's now (kits.ts): enabled, with the combo box's chooser tip.
+    // InitializeComponent's tooltips, word for word (USB Only's is Via Ports Only's, in the original too).
+    const tip = (c: Parameters<typeof form.mainToolTip.GetToolTip>[0]) => form.mainToolTip.GetToolTip(c);
+    const via = 'List only Via ports, may help if Mobo has unfriendly chipset';
+    expect(tip(form.keyUsbOnlyCheckBox)).toBe(via);
+    expect(tip(form.mtkUsbOnlyCheckBox)).toBe(via);
+    expect(tip(form.keyViaPortsOnlyCheckBox)).toBe(via);
+    expect(tip(form.mtkViaPortsOnlyCheckBox)).toBe(via);
+    expect(tip(form.keyNonIdePortsCheckBox)).toBe(' IO ports in the SCSIAdapter Device Class');
+    expect(tip(form.useWinApiRadioButton)).toBe('Communicate with drive via windows Drive letter');
+    expect(tip(form.queryDriveButton)).toBe('Inquire drive letter.');
+    expect(tip(form.refreshDriveLettersButton)).toBe('Refresh Windows Drive list');
+    expect(tip(form.scanHardwareButton)).toBe('Scan for Hardware Changes');
+    expect(tip(form.driveLetterComboBox)).toBe('');
+    expect(tip(form.usModeBButton)).toBe('');
+    expect(tip(form.comPortComboBox)).toBe('');
+    // The kit controls are the original's now (kits.ts): enabled.
     expect(form.comPortComboBox.Enabled).toBe(true);
     expect(form.kitFunctionsCheckBox.Enabled).toBe(true);
     expect(form.refreshComPortsButton.Enabled).toBe(true);
     // The Port I/O transfer methods follow (UpdateTransferMethodOptions).
     expect(form.modeSelectTransferRadioButton.Enabled).toBe(false);
+  });
+
+  it('leaves Via Ports Only unchecked: a browser has no VIA port to find', async () => {
+    // A first run: no ViaPortsOnly in the registry, so Form1_Load checks the box, as the original does; the
+    // original's port scan unchecks it again when it finds no VIA port.
+    const { form } = await startForm('mock=liteon-phat');
+    expect(form.keyViaPortsOnlyCheckBox.Checked).toBe(false);
+    expect(form.mtkViaPortsOnlyCheckBox.Checked).toBe(false);
+    expect(form.keyViaPortsOnlyCheckBox.Enabled).toBe(false);
+    expect(form.keyNonIdePortsCheckBox.Enabled).toBe(false);
+    expect(form.keyUsbOnlyCheckBox.Checked).toBe(true);
+    await form.SaveSettingsAndSessionLog();
+    expect(Registry.CurrentUser.CreateSubKey('JungleFlasher').GetValue('ViaPortsOnly')).toBe('0');
+  });
+
+  it('unchecks Via Ports Only that an earlier session saved checked', async () => {
+    const { form } = await startForm('mock=liteon-phat', () => {
+      Registry.CurrentUser.CreateSubKey('JungleFlasher').SetValue('ViaPortsOnly', '1');
+    });
+    expect(form.keyViaPortsOnlyCheckBox.Checked).toBe(false);
+    expect(form.mtkViaPortsOnlyCheckBox.Checked).toBe(false);
   });
 });

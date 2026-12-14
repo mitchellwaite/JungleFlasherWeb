@@ -11,6 +11,8 @@
   --jf-control: #ece9d8;
   --jf-back: #ece9d8;
   --jf-gray-text: #aca899;
+  /* A themed button's, check box's or radio button's disabled text: Luna's 161, 161, 146, not GrayText. */
+  --jf-theme-gray-text: #a1a192;
   --jf-highlight: #316ac5;
   --jf-desktop: #004e98;
   --jf-frame: 3px;
@@ -21,6 +23,18 @@
   --jf-pressed: inset 1px 1px #716f64, inset -1px -1px #fff, inset 2px 2px #aca899, inset -2px -2px #f1efe2;
   --jf-sunken: inset 1px 1px #aca899, inset -1px -1px #fff, inset 2px 2px #716f64, inset -2px -2px #f1efe2;
   --jf-classic-radio: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='M1.5 9A5.5 5.5 0 0 1 9 1.5' fill='none' stroke='%23aca899'/%3E%3Cpath d='M2.5 9A4.5 4.5 0 0 1 9 2.5' fill='none' stroke='%23716f64'/%3E%3Cpath d='M10.5 3A5.5 5.5 0 0 1 3 10.5' fill='none' stroke='%23fff'/%3E%3Cpath d='M9.5 3A4.5 4.5 0 0 1 3 9.5' fill='none' stroke='%23f1efe2'/%3E%3Ccircle cx='6' cy='6' r='3.6' fill='%23fff'/%3E%3C/svg%3E");
+  /* Luna's 13 x 13 radio button bitmaps, read pixel for pixel from the original on XP (the user's screenshot,
+     2026-12-14, in 16-bit colour); the edge pixels outside the ring carry their coverage as alpha, so they
+     blend with any background. Checked and disabled, which the screenshot doesn't show, is the disabled ring
+     with the checked dot's shape in the ring's colour. */
+  --jf-radio: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA0AAAANCAYAAABy6+R8AAAA40lEQVR42pWSIQ/CMBCF9y+m+TmzJBiSKuQkCksIAoFAYysnQTSpIhliCThkEYgJxMREBeK4122MZGMNl7w0ze7r3b1bEHzFaLIKWYKlWFSfuIdBX/CHCImztSR5TMncDSUqpXgjqX4g6gDjxZ6TNeUPUynPqXiyioIOpwtNl7IF65Z+ApAtGTzfmoohIIGWhgBbWrLWUrxNAAlACjP4AEhnrpoC5Ib2AfQidyLfVYJLPgDSmflUErDVByDmu3Ym5x5sHQL01bTuNXvCHmDrLwAO9y4YL8FWuFS5ZZqWusC//94bRjytPO3YgF8AAAAASUVORK5CYII=');
+  --jf-radio-checked: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA0AAAANCAYAAABy6+R8AAABKklEQVR42pWSoWvDQBjF8yfURZ+cnKyta2VgZhA1WTk9U8bEZBlTpwZnBpE1B60pdKLQisLmMjFxoiJi4sTE2/eu+dZCW7GDR0hyv7z3vUuWHSxzdZ+LSpEXob3yPs9OLXnR58abB4fKL1B/1ahmKwwfHdoP9I+A4s6mzSGEpGYrapqkyXyF65Hbg22ks0D8piImb+/qmBMqGUmBsJVYnw6D2QBuYwUMiDEmDccVoZKQVxc6ECg+CvTmXVy8Gti1TQB+gOkyuXlCaWiNRAcCXX8J82Jgnk0CKMLcv3OSlnQGRqIDgc64A7t82kGgU/3nVLJWHZozMBIdCDTyTNftwUypPdbKlnRojaRruq737ek58RxY6zmADZ88YH6JtbIlwpyhjXQM/Pff+wUKjJFajK3PZgAAAABJRU5ErkJggg==');
+  --jf-radio-disabled: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA0AAAANCAYAAABy6+R8AAAAYUlEQVR42mNgQALnTu/lAmJPIN4HxP+hNIjPxYANACXs0BWhGWKHTUMDAx4AkodrhJq2j4EIALWRiwFqvSeRmiBq4bqJ0wRxFSiUGEgAYPXk2kSWn0gPPbLiiewUQWraAwAH2q59EGvtTwAAAABJRU5ErkJggg==');
+  /* The hover ring, which the screenshot doesn't show either: a check box's two orange rings, as circles. */
+  --jf-radio-hot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' fill='none'%3E%3Ccircle cx='6.5' cy='6.5' r='4' stroke='%23fbc84f'/%3E%3Ccircle cx='6.5' cy='6.5' r='5' stroke='%23fee49c'/%3E%3C/svg%3E");
+  --jf-radio-checked-disabled: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA0AAAANCAYAAABy6+R8AAAAaUlEQVR42mNgQALnTu/lAmJPIN4HxP+hNIjPxYANACXs0BWhGWKHTUMDAx4AkodrhJq2j4EIALWRiwFqvScWU/+j2w5XC9eNqeE/uka4q0ASaKb9R8fo8mTbRJafSA89suKJ7BRBatoDAN/a8H5H+pZ1AAAAAElFTkSuQmCC');
+  /* The reload button's icon (.jf-reload-button): a green arrow going round clockwise, its head at the top. */
+  --jf-reload-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M11.9 6.25A4.5 4.5 0 1 1 8 4' stroke='%23176f17' stroke-width='3.6'/%3E%3Cpath d='M8 .8l4.6 3.2L8 7.2z' fill='%2342b842' stroke='%23176f17' stroke-linejoin='round'/%3E%3Cpath d='M11.9 6.25A4.5 4.5 0 1 1 8.4 4' stroke='%2342b842' stroke-width='1.8'/%3E%3C/svg%3E");
   --jf-arrow-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 0h9L4.5 4.5z' fill='%234d6185'/%3E%3C/svg%3E");
   --jf-arrow-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='5'%3E%3Cpath d='M0 4.5h9L4.5 0z' fill='%234d6185'/%3E%3C/svg%3E");
 }
@@ -355,7 +369,44 @@ body {
 .jf-button.jf-disabled .jf-button-face {
   border-color: #c9c7ba;
   background: #f5f4ea;
-  color: var(--jf-gray-text);
+  color: var(--jf-theme-gray-text);
+}
+
+/* JungleFlasherWeb's reload button (Form.showReloadButton; the dev server's, dev/reload.ts): a small Luna push
+   button with a green refresh arrow, at the right end of the main window's tab row. Its tab control is at 8, 8,
+   its pane's top edge 20 px lower, and it ends 10 px from the client area's right edge: the 22 px button is
+   centred in the 28 px from the client area's top (the caption's bottom) to that edge. */
+.jf-reload-button {
+  position: absolute;
+  top: 3px;
+  right: 12px;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  border: 1px solid #003c74;
+  border-radius: 3px;
+  background:
+    var(--jf-reload-icon) center / 16px 16px no-repeat,
+    linear-gradient(180deg, #fff 0%, #ecebe6 86%, #d6d0c5 100%);
+}
+
+.jf-reload-button:hover {
+  box-shadow:
+    inset -1px 1px #fff0cf,
+    inset 1px 2px #fdd889,
+    inset -2px 2px #fbc761,
+    inset 2px -2px #e5a01a;
+}
+
+.jf-reload-button:active {
+  background:
+    var(--jf-reload-icon) center / 16px 16px no-repeat,
+    linear-gradient(180deg, #cdcac3 0%, #e3e3db 8%, #e5e5de 94%, #f2f2f1 100%);
+  box-shadow: none;
 }
 
 .jf-button.jf-standard .jf-button-face {
@@ -386,7 +437,8 @@ body {
 }
 
 /* ---------------------------------------------------------------------------------------------------
-   Check boxes and radio buttons: a 13 x 13 box, its text 4 px after it, both vertically centred. */
+   Check boxes and radio buttons: a 13 x 13 box, its text 4 px after it, both vertically centred. A check
+   box's check mark is Luna's, pixel for pixel (7 x 7, in green); a radio button is Luna's bitmap. */
 
 .jf-checkbox,
 .jf-radiobutton {
@@ -415,37 +467,54 @@ body {
 
 .jf-checkbox .jf-check-box:checked {
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath d='M2 4.5l2.5 2.5 4.5-4.5v2.2l-4.5 4.5-2.5-2.5z' fill='%2321a121'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath d='M8 2h1v1H8zM7 3h2v1H7zM2 4h1v1H2zM6 4h3v1H6zM2 5h2v1H2zM5 5h3v1H5zM2 6h5v1H2zM3 7h3v1H3zM4 8h1v1H4z' fill='%2321a121'/%3E%3C/svg%3E")
       center / 11px 11px no-repeat,
     linear-gradient(135deg, #dcdcd7 0%, #fff 100%);
 }
 
 .jf-checkbox .jf-check-box:checked:disabled {
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath d='M2 4.5l2.5 2.5 4.5-4.5v2.2l-4.5 4.5-2.5-2.5z' fill='%23cac8bb'/%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath d='M8 2h1v1H8zM7 3h2v1H7zM2 4h1v1H2zM6 4h3v1H6zM2 5h2v1H2zM5 5h3v1H5zM2 6h5v1H2zM3 7h3v1H3zM4 8h1v1H4z' fill='%23cac8bb'/%3E%3C/svg%3E")
       center / 11px 11px no-repeat,
     #fff;
 }
 
-.jf-checkbox:not(.jf-disabled):hover .jf-check-box,
-.jf-radiobutton:not(.jf-disabled):hover .jf-check-box {
+.jf-checkbox:not(.jf-disabled, .jf-standard):hover .jf-check-box {
   box-shadow:
     inset 0 0 0 1px #fee49c,
     inset 0 0 0 2px #fbc84f;
 }
 
+/* The bitmap covers the whole box, its 1 px border included. The box isn't rounded: rounding would clip
+   the bitmap's edge pixels. The hover ring is a layer over it, inside its blue ring. */
 .jf-radiobutton .jf-check-box {
-  border-radius: 50%;
+  border-color: transparent;
+  background: var(--jf-radio) border-box 0 0 / 13px 13px no-repeat;
 }
 
 .jf-radiobutton .jf-check-box:checked {
+  background: var(--jf-radio-checked) border-box 0 0 / 13px 13px no-repeat;
+}
+
+.jf-radiobutton:not(.jf-disabled, .jf-standard):hover .jf-check-box {
   background:
-    radial-gradient(circle at 45% 40%, #b7f5b4 0, #4ad047 1.6px, #21a121 2.8px, transparent 3.1px),
-    linear-gradient(135deg, #dcdcd7 0%, #fff 100%);
+    var(--jf-radio-hot) border-box 0 0 / 13px 13px no-repeat,
+    var(--jf-radio) border-box 0 0 / 13px 13px no-repeat;
+}
+
+.jf-radiobutton:not(.jf-disabled, .jf-standard):hover .jf-check-box:checked {
+  background:
+    var(--jf-radio-hot) border-box 0 0 / 13px 13px no-repeat,
+    var(--jf-radio-checked) border-box 0 0 / 13px 13px no-repeat;
+}
+
+.jf-radiobutton .jf-check-box:disabled {
+  border-color: transparent;
+  background: var(--jf-radio-disabled) border-box 0 0 / 13px 13px no-repeat;
 }
 
 .jf-radiobutton .jf-check-box:checked:disabled {
-  background: radial-gradient(circle, #cac8bb 0, #cac8bb 2.8px, transparent 3.1px), #fff;
+  background: var(--jf-radio-checked-disabled) border-box 0 0 / 13px 13px no-repeat;
 }
 
 .jf-check-box:focus-visible + .jf-text {
@@ -454,7 +523,7 @@ body {
 
 .jf-checkbox.jf-disabled,
 .jf-radiobutton.jf-disabled {
-  color: var(--jf-gray-text);
+  color: var(--jf-theme-gray-text);
 }
 
 /* Classic: a sunken white box with a black check, or a sunken circle with a black dot. */
@@ -490,6 +559,7 @@ body {
 }
 
 .jf-standard.jf-disabled {
+  color: var(--jf-gray-text);
   text-shadow: 1px 1px #fff;
 }
 

@@ -48,14 +48,18 @@ These are my choices; each can be changed before the phase that depends on it st
    Font: Microsoft Sans Serif 8.25 pt (11 px), as WinForms' default, with Tahoma and Arial as fallbacks.
 4. **The window is drawn as a window**: a 682 x 576 client area with a title bar, centred in the page, so
    the nine dialogs can open over it as modal windows the way they do on the desktop.
-5. **Features a browser can't have stay visible and disabled**, with a tooltip saying why: the PC
+5. **Features a browser can't have stay visible and disabled**, their tooltips the original's (at first they
+   said why; the user's decision, 2026-12-14, is that tooltips on JungleFlasher's controls stay the original's
+   word for word, so a control reads as it did if it is ever enabled again): the PC
    port options (Via Ports Only, Non-IDE Ports; USB Only is always on), WinAPI mode (the Hitachi tab's
    Use WinAPI radio button: Use Port I/O is always selected) and the Hitachi tab's drive-letter tools
    (the drive letter list and its menu, Query, Scan hardware, the USB Mode B button, BurnMax), the
    COM-port kits (the CK3i, CK3 Pro LCD and kit functions until phase 3; the Xtractor switch and
    Xtractor 2 until phase 10) and a DVDKey32 probe on a COM port that isn't a kit's (until phase 10:
    through a kit's PL2303, the CK3i's, it works now). Same window,
-   nothing that pretends to work.
+   nothing that pretends to work. Via Ports Only is unchecked: the original checks it when the registry has
+   no `ViaPortsOnly` yet and unchecks it when its port scan finds no VIA port ("No VIA ports were found!"),
+   which is where a browser, with no PC ports, always is.
 6. **Storage**: registry settings (`HKCU\JungleFlasher`) go to localStorage under the same value
    names; the key database (`HKCU\JF_KeyDB`) to IndexedDB with the same records, moving to and from
    desktop JungleFlasher through its CSV export/import (same header and format). (Phase 8: the database
@@ -130,6 +134,24 @@ These are my choices; each can be changed before the phase that depends on it st
      session's state (LastFile, JobName, WorkingDir), what a browser can't do (PermPortIO, ViaPortsOnly,
      ScsiPorts, DoIO, DoDrives, DoUSBOnly, HitAPi, NoOpen; Nforce590, whose LO83info branch isn't ported), and
      what the original reads but never uses (HackerMode, NetBook).
+11. **No automatic reloads; a reload button** (the user's decision, 2026-12-14). Vite's dev server reloads the page
+   when the code changes, and a reload in the middle of a drive operation stops it. Under `npm run dev`:
+   - `tools/reloadNotice.ts` turns Vite's hot updates off (`server.hmr: false`), so a change neither reloads
+     the page nor swaps its code (stylesheets included), and sends the page `jf:code-changed` when a file it has
+     loaded (a module in the client's module graph, or index.html) changes or is deleted. The build and
+     Vitest's own server are as before.
+   - `src/dev/reload.ts` (main.ts loads it only under the dev server) shows the **reload button** then:
+     a small Luna push button with a green refresh arrow over the main window's top right corner, right of
+     its tabs and centred between the caption and the tab pane's top edge (`Form.showReloadButton`,
+     `.jf-reload-button` in theme.css; not a control, so the designs, tab order and event handling don't see
+     it). Its tooltip is "New update available, click to reload the page". Clicking it reloads the
+     page, unless an operation (`runOperation`) is running or queued: then a box says so and nothing happens.
+   - Vite's client still reloads by itself in two cases: a `full-reload` message (it sends one when
+     tsconfig.json changes) and its connection coming back after the dev server restarts. It awaits its
+     listeners before either, so reload.ts's listeners for `vite:beforeFullReload` and `vite:ws:disconnect`
+     show the button and never return; the second's tooltip says the dev server stopped. This leans on how
+     Vite 8's client handles its messages (one at a time, listeners awaited), checked against a dev server
+     stopped and started again; a Vite upgrade should be checked the same way.
 
 ## Architecture
 
@@ -312,7 +334,7 @@ settings survive a reload; the screenshots match apart from the theme's renderin
     Notepad).
   - Opening and dropping files into Source and Target. Files are read; LoadFirmwareFile's parsing is
     phase 4.
-  - `disableWhatABrowserCantDo` (decision 5), with tooltips.
+  - `disableWhatABrowserCantDo` (decision 5), keeping the original's tooltips.
 - `src/dialogs`: all nine. WorkingFolder (the folder picker) and ProjectName work; the other seven
   are drawn, and their behaviour is phase 8's. `?dialog=FreeKey` (any form name) opens one over the
   main window, for checking how it looks.
@@ -344,6 +366,25 @@ splash, is decision 9):
 
 Left: **step 5, the fidelity check**. It needs JungleFlasher running in the XP VM, with the user's
 go-ahead, to take screenshots of each tab and dialog.
+
+Step 5 started (2026-12-14) with the user's screenshot of the original's Hitachi GDR3120 tab on XP (16-bit
+colour), compared pixel for pixel with the app in headless Chrome at 100%:
+
+- Fixed in theme.css:
+  - Themed radio buttons are Luna's 13 x 13 bitmaps, read from the screenshot (all 18 radio buttons on it agree,
+    state by state). The dot was drawn off-centre, 1 px high, and a disabled radio was white inside; XP's is
+    transparent.
+  - The check mark is Luna's, 7 x 7 pixels, not a thin anti-aliased stroke.
+  - Disabled text on themed buttons, check boxes and radio buttons is Luna's #A1A192, not GrayText
+    (#ACA899, which classic controls keep).
+  - Classic (FlatStyle Standard) check boxes and radio buttons no longer take the themed hover ring.
+- Still different on that tab:
+  - The tabs are 3 to 7 px wider each (so the strip ends 13 px further right), and they share a border where
+    XP leaves a 1 px gap between them.
+  - The combo box's drop button is 17 px wide with a triangle; XP's is 15 px with a chevron.
+  - Labels and group box captions sit 1 px higher; check box and radio button texts match.
+  - Text is anti-aliased (ClearType), as Chrome draws it; XP's isn't. That's the browser's.
+- Not seen yet: Luna's hover and pressed states, and a disabled check box.
 
 ## Phase 2: the X360USB PRO, the ATA layer, drive detection
 
@@ -413,8 +454,8 @@ Differences from the original, all forced by the browser:
   devices.", OK and Cancel), and its OK opens the chooser (the user's decision, 2026-12-12). What the user
   picks is then detected and logged as the original does at startup; the original's "No I/O ports were
   found during Enumeration!" box comes only if no adapter was picked. The chooser also opens from the
-  X360USB pictures on the DVDKey 32 and MTK Flash 32 tabs (hand cursor and a tooltip) and from the three
-  Refresh buttons while no port is listed (where the original's do nothing). Once allowed and attached,
+  X360USB pictures on the DVDKey 32 and MTK Flash 32 tabs (hand cursor; no tooltip, as in the original) and
+  from the three Refresh buttons while no port is listed (where the original's do nothing). Once allowed and attached,
   the adapter is found at every start with no box.
 - Attach and detach come from `navigator.usb`'s events, not `WM_DEVICECHANGE`; they run `WndProc`'s
   X360USB part. Its drive-letter part (`RefreshCdDvdDriveList`, `ScanForHitachiDrive`) has no browser

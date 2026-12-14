@@ -88,11 +88,14 @@ src/
   storage/           registry.ts (the registry: settings in localStorage), keydb.ts (the key database,
                      HKCU\JF_KeyDB, in memory and IndexedDB), folders.ts (the working folder and job
                      folders, and the key database's paths under it)
+  dev/               reload.ts: the dev server's reload button (PLAN decision 11; main.ts loads it only
+                     under npm run dev)
   generated/         written by tools/, never edited by hand: ui/<Form>.ts (each form's design, typed by
                      forms/design.ts), res/<Form>/ (the .resx images they import), data/ (the .inc
                      tables: form1_data.ts, freekey_arrays.ts)
 tools/               gen.ts (npm run gen): designer.ts, resx.ts and emit.ts turn the decompilation's
-                     forms into src/generated, inc.ts its .inc tables
+                     forms into src/generated, inc.ts its .inc tables; reloadNotice.ts, vite.config.ts's
+                     plugin that turns the dev server's hot updates off and tells the page of new code
 tests/               Vitest; tests/hardware/ is `npm run test:hw` (real devices from Node, not in npm test)
 docs/PLAN.md         the plan and its status
 ```
@@ -126,7 +129,9 @@ docs/PLAN.md         the plan and its status
   fonts, tab order, visibility and enabled state as `InitializeComponent` sets them. Fix a layout by
   fixing the generator. The one exception is the Options tab (`app/optionsTab.ts`, docs/PLAN.md decision 10),
   the user's addition: JungleFlasherWeb's own settings go there, not onto JungleFlasher's tabs. A control for something the web version can't do stays where it is, disabled,
-  with a tooltip saying why.
+  with the original's tooltip (or none, if it had none): tooltips on JungleFlasher's controls are always the
+  original's, word for word, so a control reads as it did if it is ever enabled again (the user's rule,
+  2026-12-14).
 - **Same names.** A TypeScript function keeps the decompilation's method name, and a control its field
   name, so either can be found from the other. Each ported function starts with a comment naming its
   source method.
@@ -191,7 +196,8 @@ docs/PLAN.md         the plan and its status
 
 ```
 npm install
-npm run dev           # Vite dev server, http://localhost:5173 (from phase 2: ?mock=liteon-phat, a simulated drive)
+npm run dev           # Vite dev server, http://localhost:5173 (from phase 2: ?mock=liteon-phat, a simulated drive);
+                      # it never reloads the page: a reload button shows when the code changes (PLAN decision 11)
 npm test              # Vitest
 npm run test:hw       # the hardware tests (tests/hardware/README.md): close the page first; JF_HW_KIT=1 adds
                       # the CK3i's power and tray, JF_HW_SOAK=N power cycles, JF_HW_NO_DEVICES=1 a dry run,

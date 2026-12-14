@@ -57,13 +57,8 @@ export function sessionHeader(now: Date): string {
   return `${'~'.repeat(93)}\r\n${APP_TITLE}\r\nSession Started ${asctime(now)}\r\n\r\n`;
 }
 
-// Why controls for what a browser can't do are disabled (docs/PLAN.md, decision 5).
 /** Form1_KeyDown's `blank`: Ctrl+Shift+F10 repairs a Samsung Source whose key is all zero. */
 const ZERO_KEY = new Uint8Array(16);
-const NO_PC_PORTS = "Not in the web version: a browser can't reach the PC's own ports.";
-const USB_ONLY = 'Always on in the web version: drives are reached through the X360USB PRO.';
-const NO_WIN_API = "Not in the web version: a browser can't reach drives through Windows. Port I/O is used.";
-const NO_DRIVE_LETTERS = "Not in the web version: a browser can't reach drives by drive letter.";
 
 /** Form1's design: the generated one, with the Options tab (decision 10) added. */
 const design = withOptionsTab(generatedDesign);
@@ -165,8 +160,8 @@ export class Form1 extends FormOf(design) {
       void MessageBox.Show(`${this.workingFolderPath}\\jf.log`, "Can't open log file", MessageBoxButtons.OK);
     };
     // Not in the original: WebUSB offers an adapter only after the user has picked it in the browser's
-    // chooser, which needs a click. The four X360USB pictures are that click.
-    const chooserTip = "Click to choose the X360USB PRO or Bad Ass in the browser's list (needed once).";
+    // chooser, which needs a click. The four X360USB pictures are that click (with a hand cursor; their tooltips
+    // stay the original's, none: the user's decision, 2026-12-14).
     for (const picture of [
       this.keyX360UsbMissingPictureBox,
       this.keyX360UsbFoundPictureBox,
@@ -174,23 +169,19 @@ export class Form1 extends FormOf(design) {
       this.mtkX360UsbFoundPictureBox,
     ]) {
       picture.Cursor = Cursors.Hand;
-      this.mainToolTip.SetToolTip(picture, chooserTip);
       picture.Click.add(() => {
         void this.chooseX360UsbDevice();
       });
     }
     // Not in the original: likewise a kit is offered only once picked in the browser's list. While
     // comPortComboBox lists none, a click on it opens that list (kits.ts).
-    this.mainToolTip.SetToolTip(
-      this.comPortComboBox,
-      "Click to choose the CK3i or CK3 Pro in the browser's list (needed once).",
-    );
     this.comPortComboBox.Click.add(() => {
       void this.comPortComboBox_Click();
     });
   }
 
   #operations: Promise<void> = Promise.resolve();
+  #operationsPending = 0;
 
   /**
    * Not in the original: drive operations run one after another, as the desktop's blocking UI thread ran
@@ -198,16 +189,24 @@ export class Form1 extends FormOf(design) {
    * an operation.
    */
   runOperation(fn: () => Promise<unknown>): Promise<void> {
+    this.#operationsPending++;
     const run = this.#operations.then(async () => {
       try {
         await fn();
       } catch (error) {
         this.Cursor = Cursors.Arrow;
         reportError(error);
+      } finally {
+        this.#operationsPending--;
       }
     });
     this.#operations = run;
     return run;
+  }
+
+  /** Whether an operation (runOperation) is running or waiting to: the reload button waits for none (dev/reload.ts). */
+  get operationRunning(): boolean {
+    return this.#operationsPending > 0;
   }
 
   // AllocateSlotBuffers
@@ -609,21 +608,23 @@ export class Form1 extends FormOf(design) {
   }
 
   /**
-   * Not in the original: the controls for what a browser can't do stay where they are, disabled, with
-   * a tool tip saying why (docs/PLAN.md, decision 5). Port I/O is always the Hitachi tab's transfer.
+   * Not in the original: the controls for what a browser can't do stay where they are, disabled (docs/PLAN.md,
+   * decision 5). Their tooltips stay the original's, so they read as they did if one is ever enabled again (the
+   * user's decision, 2026-12-14). Port I/O is always the Hitachi tab's transfer.
    */
   disableWhatABrowserCantDo(): void {
-    const disable = (tip: string, ...controls: Control[]): void => {
-      for (const c of controls) {
-        c.Enabled = false;
-        this.mainToolTip.SetToolTip(c, tip);
-      }
+    const disable = (...controls: Control[]): void => {
+      for (const c of controls) c.Enabled = false;
     };
+    // Via Ports Only: Form1_Load checks it when the registry has no ViaPortsOnly yet, and EnumerateIoPorts unchecks
+    // it when its scan finds no VIA port ("No VIA ports were found!"), as on most PCs after the first run. A
+    // browser has no PC ports to scan, so it is unchecked here, before USB Only's handler runs.
+    this.keyViaPortsOnlyCheckBox.Checked = false;
+    this.mtkViaPortsOnlyCheckBox.Checked = false;
     this.keyUsbOnlyCheckBox.Checked = true;
     this.mtkUsbOnlyCheckBox.Checked = true;
-    disable(USB_ONLY, this.keyUsbOnlyCheckBox, this.mtkUsbOnlyCheckBox);
+    disable(this.keyUsbOnlyCheckBox, this.mtkUsbOnlyCheckBox);
     disable(
-      NO_PC_PORTS,
       this.keyViaPortsOnlyCheckBox,
       this.mtkViaPortsOnlyCheckBox,
       this.keyNonIdePortsCheckBox,
@@ -631,9 +632,8 @@ export class Form1 extends FormOf(design) {
     );
     this.usePortIoRadioButton.Enabled = true;
     this.usePortIoRadioButton.Checked = true;
-    disable(NO_WIN_API, this.useWinApiRadioButton);
+    disable(this.useWinApiRadioButton);
     disable(
-      NO_DRIVE_LETTERS,
       this.driveLetterComboBox,
       this.refreshDriveLettersButton,
       this.queryDriveButton,

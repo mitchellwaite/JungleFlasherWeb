@@ -146,6 +146,10 @@ npm run build      # static site in dist/
 npm run test:hw    # tests against the real adapter, CK3i and drive (tests/hardware/README.md)
 ```
 
+The dev server never reloads the page by itself, since a reload in the middle of a flash would stop it. When the
+code has changed, a reload button (a green arrow) shows at the right end of the main window's tab row; it
+reloads the page unless a drive operation is running.
+
 To just run it, `start.bat` (Windows, double-click it) or `sh start.sh` (macOS, Linux) checks for Node.js,
 installs the packages the first time, starts the dev server and opens the app in the browser.
 
