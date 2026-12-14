@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { Form1 } from '../../src/app/index';
+import { withOptionsTab } from '../../src/app/optionsTab';
 import { Common_Barcode } from '../../src/dialogs/commonBarcode';
 import { DataBaseView } from '../../src/dialogs/dataBaseView';
 import { DumpFile } from '../../src/dialogs/dumpFile';
@@ -16,6 +17,7 @@ import { WorkingFolder } from '../../src/dialogs/workingFolder';
 import { Button } from '../../src/forms/buttons';
 import { TabControl } from '../../src/forms/containers';
 import { Control } from '../../src/forms/control';
+import type { FormDesign } from '../../src/forms/design';
 import { Form } from '../../src/forms/form';
 import * as designs from '../../src/generated/ui';
 
@@ -39,8 +41,10 @@ describe('building the forms', () => {
 
   it.each(forms)('%s builds, with its components and their children', (name, create) => {
     const form = create();
-    const design = designs[name as keyof typeof designs];
-    const size = design.props.ClientSize;
+    const generated = designs[name as keyof typeof designs];
+    // Form1 is built with the Options tab added to its design (docs/PLAN.md, decision 10).
+    const design: FormDesign = name === 'Form1' ? withOptionsTab(designs.Form1) : generated;
+    const size = generated.props.ClientSize;
     expect(form.ClientSize).toEqual({ Width: size.width, Height: size.height });
     for (const [field, c] of Object.entries(design.components)) {
       const component = (form as unknown as Record<string, unknown>)[field];

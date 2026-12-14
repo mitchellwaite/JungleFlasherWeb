@@ -67,9 +67,11 @@ src/
                      (SlimKey), slimfw.ts (FirmwareTool 32's slim key sectors), hitachi.ts (the Hitachi
                      GDR3120L: Mode B, the tray, the options, the 47/59 and 79 unlocks), hitachiflash.ts (its
                      dumps, sector flash, auto-loads and sector diffs), hitachiop.ts (RunHitachiOperation),
-                     hitachifw.ts (its revision and firmware checksums, FirmwareTool 32's Hitachi parts);
-                     index.ts loads them all
-  dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...)
+                     hitachifw.ts (its revision and firmware checksums, FirmwareTool 32's Hitachi parts),
+                     options.ts and optionsTab.ts (the Options tab and the firmware folder, PLAN decision 10:
+                     the one hand-written design); index.ts loads them all
+  dialogs/           the other nine forms' logic (FreeKey, FixSerial, DataBaseView, ...), and firmwareFolder.ts
+                     (Set Firmware Folder: Ctrl+F5's dialog for the firmware folder, decision 10)
   usb/               device.ts (the UsbBackend: WebUSB or the simulator), libusb.ts (libusb 0.1's calls
                      over it: timeouts, the request lock), pl2303.ts (the kits' PL2303: Prolific's driver
                      requests, the CK3i's Portio* IOCTLs), sim/ (the simulated adapter, drives and kits;
@@ -122,7 +124,8 @@ docs/PLAN.md         the plan and its status
 
 - **Same UI.** Layouts come from the designer code through `tools/`, not by hand: positions, sizes, texts,
   fonts, tab order, visibility and enabled state as `InitializeComponent` sets them. Fix a layout by
-  fixing the generator. A control for something the web version can't do stays where it is, disabled,
+  fixing the generator. The one exception is the Options tab (`app/optionsTab.ts`, docs/PLAN.md decision 10),
+  the user's addition: JungleFlasherWeb's own settings go there, not onto JungleFlasher's tabs. A control for something the web version can't do stays where it is, disabled,
   with a tooltip saying why.
 - **Same names.** A TypeScript function keeps the decompilation's method name, and a control its field
   name, so either can be found from the other. Each ported function starts with a comment naming its

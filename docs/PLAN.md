@@ -20,7 +20,7 @@ reference was its `vs2010` branch, the same program in C++/CLI, which the decomp
 | 4 | Lite-On phat DG-16D2S: dump, spoof, write, keys, Lite-On Erase | done: on the simulator, and a full flash round trip on the user's DG-16D2S with the CK3i (2026-12-12); the comparison with desktop JungleFlasher is left. The slims are phase 11 now |
 | 5 | BenQ VAD6038: unlock, dump, spoof, write | done (2026-12-12): on the simulator, and end to end on the user's VAD6038 0442 (unlock, dump, auto-load and spoof LT-Plus 3.0, erase, write, verify, power cycle, read back). Started the same day, the user's choice: a BenQ is what they have to hand |
 | 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | done (2026-12-13): on the simulator, and on a working drive the user tested: read, erase, write and verify of several firmware versions, with no problems (the earlier bare PCB's stalled writes were that board) |
-| 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | in progress (2026-12-14): done on the simulator, whose drive follows the GDR3120L's own firmware (`ixtreme-hitachi`); on the user's 0046 in Chrome the dump works, and Flash LT-Plus stops at its auto-load, which finds no firmware folder (the Options tab's firmware folder is next). Bugs 14 to 16 are kept until the user decides |
+| 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | in progress (2026-12-14): done on the simulator, whose drive follows the GDR3120L's own firmware (`ixtreme-hitachi`); on the user's 0046 in Chrome the dump works, and Flash LT-Plus flashed it with no problems once the firmware folder (decision 10) was set. The other operations and the 47/59 and 79 unlocks are still to be tried on a real drive. Bugs 14 to 16 are kept until the user decides |
 | 8 | FirmwareTool 32 complete, the dialogs, the key database | done (2026-12-12): on the simulator and in the browser; Key C/R's steps on the slim drives wait for phase 11. It needs no drive of its own |
 | 9 | DVDKey 32, the rest | done but SlimKey (phase 11), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
 | 10 | Optional: Web Serial (a DVDKey32 probe on a COM port that isn't a kit's, Xtractors), offline app | not decided |
@@ -90,7 +90,7 @@ These are my choices; each can be changed before the phase that depends on it st
    each file the auto-load steps look for (`AutoLoadLtPlusTarget`, `AutoLoadLtPlusFirmware`,
    `AutoLoadStockFirmware`), and the Slim sector hashes. These are MD5s, the only hashes the original
    has; a SHA-256 table could be added later only by hashing the images themselves. The auto-load steps
-   look in a `firmware` folder in the working folder, first for the original's file name
+   look in the firmware folder (decision 10), first for the original's file name
    (`LTPlus-benq-v1.1.bin`, `orig79-4e10.bin`, ...), then for any file there whose hash matches, so a
    renamed copy still works. What the app does carry is JungleFlasher's own data tables, some of them
    short pieces taken from firmware (the 256-byte signatures it identifies images by, the INQUIRY and
@@ -104,6 +104,32 @@ These are my choices; each can be changed before the phase that depends on it st
    arguments, which a browser never has. JungleFlasherWeb neither generates nor ports the form, its
    images or its timer (the only Timer in the original), and `Form1_Load` goes straight to the job
    folder.
+10. **The Options tab and the firmware folder** (the user's decision, 2026-12-14). JungleFlasher reads its
+   firmware images from the `firmware` folder next to JungleFlasher.exe: the LT-Plus and stock images
+   `AutoLoadLtPlusTarget`, `AutoLoadLtPlusFirmware` and `AutoLoadStockFirmware` load, and the folder Load LT-Plus
+   (`OpenLtPlusFirmwareFile`) and MTK Flash 32's write dialog (`LoadFirmwareFileForWrite`) open in. A page has no
+   such folder, and the working folder's `firmware` folder, used until then, moves with each job. So:
+   - **The firmware folder**, a setting of its own: picked once, kept as the Backup Dir is (the path text in the
+     registry under `FirmwareFolder`, a name JungleFlasher doesn't use, and the browser's handle in IndexedDB).
+     All five places use it; unset, they use the working folder's `firmware` folder as before. The file is found
+     by its name in any case (as a Windows path is), then by MD5 (`findLtPlusFile`), and its MD5 is checked as
+     the original checks it.
+   - **Set Firmware Folder** (`dialogs/firmwareFolder.ts`): Ctrl+F5's dialog (WorkingFolder.h) with its own
+     caption. `Form1_Load` shows it first, right after the log's session header and before the adapter's box
+     and the job name, when no firmware folder is set, and again when the browser wants access to the kept one
+     after a restart (the OK click lets it ask). A browser without the folder picker isn't asked. Its log lines
+     ("Firmware folder set as '...'", "... can't be read.", "Firmware folder cleared.") are the web version's.
+   - **The Options tab**, mainTabControl's last tab: the only screen not from JungleFlasher, so its design is
+     written by hand (`app/optionsTab.ts`) in the generated designs' shape and added to Form1's, its buttons and
+     check boxes `FlatStyle::System` as on JungleFlasher's tabs. It shows the firmware folder (Firmware Dir)
+     and the Backup Dir (its button is Ctrl+F5), and the registry settings JungleFlasher reads
+     but has no control for, which a desktop user set with regedit: `WriteKey` (the Target menu's Write Key),
+     `NoKeepDB` (no key database), `DoCom` (look for kits at startup; read at startup only) and `Delay79` (the
+     79 Unlock's pause, in mS). Not on it: values with a control elsewhere (AdvView, HitRev, HitTran, Delay32,
+     HalfTrayDelay, OnlyDummy, Xswitch, DoDevID, the CK3 Pro's CK3CP_*), the key database's records and the
+     session's state (LastFile, JobName, WorkingDir), what a browser can't do (PermPortIO, ViaPortsOnly,
+     ScsiPorts, DoIO, DoDrives, DoUSBOnly, HitAPi, NoOpen; Nforce590, whose LO83info branch isn't ported), and
+     what the original reads but never uses (HackerMode, NetBook).
 
 ## Architecture
 
@@ -683,8 +709,8 @@ Lite-On INQUIRY templates, the LT spoof block, the LTU/LTU2 conversion blocks. `
 Manual Spoof dialog's: it came forward from phase 8 with the dialog (below, "Where it stands").
 
 The LT-Plus images are not part of the app (decision 7): `AutoLoadLtPlusTarget` looks for
-`firmware\LTPlus-*.bin` next to JungleFlasher; here it looks in a `firmware` folder in the working
-folder, by name and then by hash, and checks each file's MD5 as the original does.
+`firmware\LTPlus-*.bin` next to JungleFlasher; here it looks in the firmware folder (decision 10), by name and
+then by hash, and checks each file's MD5 as the original does.
 
 ### 4d. Erase and write (Phat)
 
@@ -1102,10 +1128,11 @@ on hardware that it unlocks.
 **Done on the simulator.** Everything in 7a to 7f is ported, Port I/O only, and every operation runs end to end
 on the simulator, through the buttons and the CK3 Pro's menu.
 
-**On hardware (the user, 2026-12-14):** reading a 0046 works in Chrome. Flash LT-Plus stops at its auto-load: it
-looks for `firmware\LTPlus-46-2.0.bin` in the working folder, where the original looks next to JungleFlasher.exe,
-and with no working folder (or a job folder) there is none. Not "done" until the flash paths work on a real drive;
-the fix is a firmware folder setting of its own (the Options tab, next).
+**On hardware (the user, 2026-12-14):** on a 0046 in Chrome, the dump works, and so does Flash LT-Plus, with no
+problems, once the firmware folder is set. Before it, Flash LT-Plus stopped at its auto-load: it looked for
+`firmware\LTPlus-46-2.0.bin` in the working folder, where the original looks next to JungleFlasher.exe, and with
+no working folder (or a job folder) there was none; the firmware folder (decision 10) fixed that. Still to try on
+a real drive: Restore Firmware, Fix Checksum, the spoofs, a 47/59 (its unlock) and a 78/79 (the 79 Unlock CD).
 
 - `app/hitachi.ts`: Mode B (`SendHitachiModeBAndInquiry`, `SendModeBAndRescan`), the tray, `EjectDiscIfPresentPortIo`,
   `ReadHitachiOptions`, `ReportHitachiRevision`, `SelectHitachiRevisionRadio`, the radio buttons' handlers, the
@@ -1624,6 +1651,17 @@ save or flash the wrong data, or hang.
     decompilation's `docs/STATUS.md`.
     A first fix (2026-12-12) assumed the adapter left the A8 unanswered until the drive came up, and changed
     the USB transport's timeouts to match; the measurements showed otherwise, and the transport is as it was.
+
+## Future improvements
+
+Changes from the original that the user has marked for later; until then the port keeps JungleFlasher's behaviour.
+
+1. **Theme the classic-drawn controls** (the user, 2026-12-14). A few of JungleFlasher's controls are
+   `FlatStyle::Standard`, which .NET 1.1 draws itself in the classic look while `FlatStyle::System` controls take
+   the XP theme (decision 3), so they look unlike their neighbours, in the original as in the port: MTK Flash 32's
+   Phat, Slim and Slim2 radio buttons (the Hitachi tab's are themed), the Intel and Use Port I/O check boxes under
+   the log, and the CK3i's six power and tray buttons. Drawing them themed would be a JungleFlasherWeb change, in
+   the runtime (`forms/buttons.ts`, `theme.css`) or by setting their FlatStyle after the design is built.
 
 ## Verification
 

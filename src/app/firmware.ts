@@ -1942,13 +1942,9 @@ Form1.prototype.AutoLoadLtPlusTarget = async function (this: Form1): Promise<num
     );
     if (answer === DialogResult.No) return 0;
   }
-  let folder: FileSystemDirectoryHandle | null;
-  try {
-    folder = (await this.workingFolder?.getDirectoryHandle('firmware')) ?? null;
-  } catch {
-    folder = null;
-  }
-  const path = (this.workingFolder ? this.workingFolderPath + '\\' : '') + 'firmware\\' + wanted.fileName;
+  // The original opens firmware\<file> next to JungleFlasher.exe; here the firmware folder (decision 10).
+  const { folder, path: folderPath } = await this.GetFirmwareFolder();
+  const path = folderPath + wanted.fileName;
   const found = await findLtPlusFile(folder, wanted.fileName, wanted.expected);
   if (!found.file) {
     if (found.wrongHash)

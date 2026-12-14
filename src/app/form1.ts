@@ -22,7 +22,7 @@ import { watchKeyboard } from '../forms/keyboard';
 import { MessageBox } from '../forms/messagebox';
 import { ProjectName } from '../dialogs/projectName';
 import { WorkingFolder } from '../dialogs/workingFolder';
-import { Form1 as design } from '../generated/ui';
+import { Form1 as generatedDesign } from '../generated/ui';
 import {
   canWrite,
   createFolder,
@@ -41,6 +41,7 @@ import { usbBackend, type UsbDeviceLike } from '../usb/device';
 import type { Pl2303 } from '../usb/pl2303';
 import { openFileDialog, openTextWindow } from './files';
 import { AtaChannelInfo, CommPortInfo, isKitDevice } from './structs';
+import { withOptionsTab } from './optionsTab';
 import { APP_TITLE } from './title';
 
 /** asctime(localtime(now)) as the C runtime writes it, without its "\n": "Sat Dec 12 09:05:03 2026". */
@@ -63,6 +64,9 @@ const NO_PC_PORTS = "Not in the web version: a browser can't reach the PC's own 
 const USB_ONLY = 'Always on in the web version: drives are reached through the X360USB PRO.';
 const NO_WIN_API = "Not in the web version: a browser can't reach drives through Windows. Port I/O is used.";
 const NO_DRIVE_LETTERS = "Not in the web version: a browser can't reach drives by drive letter.";
+
+/** Form1's design: the generated one, with the Options tab (decision 10) added. */
+const design = withOptionsTab(generatedDesign);
 
 export class Form1 extends FormOf(design) {
   // Form1.h's fields (the ones phase 1 uses).
@@ -141,6 +145,12 @@ export class Form1 extends FormOf(design) {
   /** The folders behind backupFolderPath and workingFolderPath (the current directory). */
   backupFolder: FileSystemDirectoryHandle | null = null;
   workingFolder: FileSystemDirectoryHandle | null = null;
+  /**
+   * Not in the original (decision 10): the folder the auto-loads read firmware images from, in place of the
+   * `firmware` folder next to JungleFlasher.exe, and its path as shown (`<name>\`). Null: the working folder's.
+   */
+  firmwareFolder: FileSystemDirectoryHandle | null = null;
+  firmwareFolderPath = '';
   /** jf.log in the working folder, written as the session goes (storage/folders.ts). */
   readonly sessionLog = new SessionLogFile();
 
@@ -422,6 +432,9 @@ export class Form1 extends FormOf(design) {
     }
     this.UpdateTransferMethodOptions();
     this.logTextBox.AppendText(sessionHeader(new Date()));
+    // Not in the original (decision 10): the firmware folder, asked for when it isn't set, before anything else
+    // (the adapter's box, the job name).
+    await this.CheckFirmwareFolder();
     // Dropped: "This is a 32 bit process running on ..." (a browser doesn't say), the port I/O driver
     // (InstallPortioDriver), and the PCI scan behind the I/O port list.
     // Not in the original: its WndProc heard WM_DEVICECHANGE; here the backend's events say an allowed
@@ -591,6 +604,7 @@ export class Form1 extends FormOf(design) {
     this.Cursor = Cursors.Arrow;
 
     this.disableWhatABrowserCantDo();
+    this.LoadOptionsTab();
     await this.sessionLog.start(this.hasBackupFolder ? this.workingFolder : null, this.logTextBox.Text);
   }
 
@@ -829,7 +843,10 @@ export class Form1 extends FormOf(design) {
     }
     // Ctrl+F4 closes the browser's tab before the page sees it: OpenLtPlusFirmwareFile is on the
     // Target menu's "Load LT-Plus" as well.
-    if (ctrl && e.KeyCode === Keys.F5) await this.#setWorkingFolder();
+    if (ctrl && e.KeyCode === Keys.F5) {
+      await this.#setWorkingFolder();
+      this.ShowOptionsFolders();
+    }
     if (ctrl && e.KeyCode === Keys.F6) {
       if (this.intelChipsetCheckBox.CheckState === CheckState.Unchecked) {
         this.intelChipsetCheckBox.CheckState = CheckState.Checked;
@@ -861,6 +878,12 @@ export class Form1 extends FormOf(design) {
     if (e.Shift && e.Control && e.KeyCode === Keys.F12) this.usePortIoRadioButton.Enabled = true;
     if (e.Shift && e.Control && e.KeyCode === Keys.F11)
       await this.runOperation(() => this.LockSlimSpiStatus());
+  }
+
+  /** Not in the original (decision 10): the Options tab's Backup Dir button does what Ctrl+F5 does. */
+  async backupFolderButton_Click(): Promise<void> {
+    await this.#setWorkingFolder();
+    this.ShowOptionsFolders();
   }
 
   /** Ctrl+F5: the working folder ("Backup Dir") and a job in it. */
@@ -998,15 +1021,9 @@ export class Form1 extends FormOf(design) {
 
   // OpenLtPlusFirmwareFile
   async OpenLtPlusFirmwareFile(): Promise<void> {
-    // The original starts in the "firmware" folder next to JungleFlasher.exe; here the user's firmware
-    // folder is in the working folder (decision 7): the picker starts in it, or in the working folder itself
-    // where it has none.
-    let start: FileSystemDirectoryHandle | null;
-    try {
-      start = (await this.workingFolder?.getDirectoryHandle('firmware')) ?? null;
-    } catch {
-      start = this.workingFolder;
-    }
+    // The original starts in the "firmware" folder next to JungleFlasher.exe; here the picker starts in the
+    // firmware folder (decision 10), or in the working folder where there is none.
+    const start = (await this.GetFirmwareFolder()).folder ?? this.workingFolder;
     const opened = await openFileDialog('LTPlus files |LTPlus-*.bin;LT-*.bin|All Files (*.*)|*.*', start);
     if (opened) await this.LoadFirmwareFile(opened.file, 1);
   }

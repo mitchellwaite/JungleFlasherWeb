@@ -66,9 +66,11 @@ async function md5Of(file: File): Promise<string> {
 }
 
 /**
- * Looks in `folder` (the `firmware` folder in the working folder) for the image: the file called `fileName` if
- * its MD5 is `expected`; else any other file there of 256 KB whose MD5 is `expected`, so a renamed copy is found.
- * Not in the original, which opens `firmware\<fileName>` next to JungleFlasher.exe and checks its MD5.
+ * Looks in `folder` (the firmware folder, docs/PLAN.md decision 10) for the image: the file called `fileName`, in
+ * any case as a Windows path is, if its MD5 is `expected`; else any other file there of 256 KB whose MD5 is
+ * `expected`, so a renamed copy is found. `wrongHash`: the file called `fileName` is there, with another MD5.
+ * The original opens `firmware\<fileName>` next to JungleFlasher.exe and checks its MD5; the search by MD5 is not
+ * in it.
  */
 export async function findLtPlusFile(
   folder: FileSystemDirectoryHandle | null,
@@ -88,8 +90,10 @@ export async function findLtPlusFile(
     for await (const [name, handle] of folder.entries()) {
       if (handle.kind !== 'file' || name === fileName) continue;
       const file = await (handle as FileSystemFileHandle).getFile();
-      if (file.size !== FIRMWARE_IMAGE_SIZE) continue;
+      const named = name.toLowerCase() === fileName.toLowerCase();
+      if (!named && file.size !== FIRMWARE_IMAGE_SIZE) continue;
       if ((await md5Of(file)) === expected) return { file, wrongHash: false };
+      if (named) wrongHash = true;
     }
   } catch {
     // A folder that can't be listed has nothing more to offer.

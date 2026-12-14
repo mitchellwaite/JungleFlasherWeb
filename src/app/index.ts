@@ -29,3 +29,4 @@ import './hitachi';
 import './hitachifw';
 import './hitachiflash';
 import './hitachiop';
+import './options';

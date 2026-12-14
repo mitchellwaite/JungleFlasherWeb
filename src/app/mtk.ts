@@ -1382,8 +1382,11 @@ Form1.prototype.ForceWriteFirmwareFromFile = async function (this: Form1): Promi
 Form1.prototype.LoadFirmwareFileForWrite = async function (this: Form1): Promise<number> {
   // LoadFirmwareFileForWrite
   // The original starts the dialog in the `firmware` folder next to the program (and `RestoreDirectory` is
-  // false); a page has no such folder, so the picker opens where it opened last.
-  const opened = await openFileDialog('f/w files |*.bin|All Files (*.*)|*.*', null);
+  // false); here it starts in the firmware folder (decision 10), or where it opened last when there is none.
+  const opened = await openFileDialog(
+    'f/w files |*.bin|All Files (*.*)|*.*',
+    (await this.GetFirmwareFolder()).folder,
+  );
   if (opened) {
     // ReadFirmwareImageFile(file, 1) reads the file; LoadFirmwareBuffer is what it does with the bytes.
     const data = new Uint8Array(await opened.file.arrayBuffer());

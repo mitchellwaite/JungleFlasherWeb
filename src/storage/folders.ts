@@ -47,15 +47,19 @@ export async function saveFolder(key: string, handle: FileSystemDirectoryHandle 
   else await withStore<undefined>('readwrite', (s) => s.delete(key));
 }
 
-/** FolderBrowserDialog: the folder the user picks, or null if they cancel. */
+/**
+ * FolderBrowserDialog: the folder the user picks, or null if they cancel. The working folder's picker by default;
+ * `picker` names another (the browser remembers where each one was last) and the access it asks for.
+ */
 export async function pickFolder(
   start?: FileSystemDirectoryHandle | null,
+  picker: { id: string; mode: FileSystemPermissionMode } = { id: 'jf-working-folder', mode: 'readwrite' },
 ): Promise<FileSystemDirectoryHandle | null> {
   if (!('showDirectoryPicker' in window)) return null;
   try {
     return await window.showDirectoryPicker({
-      id: 'jf-working-folder',
-      mode: 'readwrite',
+      id: picker.id,
+      mode: picker.mode,
       startIn: start ?? 'documents',
     });
   } catch (error) {
@@ -70,6 +74,20 @@ export async function canWrite(handle: FileSystemDirectoryHandle): Promise<boole
   if ((await handle.queryPermission(mode)) === 'granted') return true;
   try {
     return (await handle.requestPermission(mode)) === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the app may read the folder: granted already, or, with `ask`, granted when the browser asks the user
+ * (which needs a recent click).
+ */
+export async function canRead(handle: FileSystemDirectoryHandle, ask: boolean): Promise<boolean> {
+  const mode = { mode: 'read' } as const;
+  try {
+    if ((await handle.queryPermission(mode)) === 'granted') return true;
+    return ask && (await handle.requestPermission(mode)) === 'granted';
   } catch {
     return false;
   }

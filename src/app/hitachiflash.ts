@@ -8,9 +8,10 @@
 //   functions (disabled in Port I/O in the original too), LoadHitachiDumpToTarget (no callers), ListCdDvdDrives
 //   and the drive letters.
 // - The CBT hook lines around each MessageBox::Show (SetWindowsHookEx / UnhookWindowsHookEx) are dropped.
-// - The `firmware` folder next to JungleFlasher.exe, where the auto-loads read, is the `firmware` folder in the
-//   working folder (docs/PLAN.md section 4c), found without regard to case as Windows does (the images are
-//   called `LTPlus-79-4C30-3.0.bin` and `LTPlus-79-4c30-3.0.bin` by different sources).
+// - The `firmware` folder next to JungleFlasher.exe, where the auto-loads read, is the firmware folder (docs/PLAN.md,
+//   decision 10). The file is found as AutoLoadLtPlusTarget finds its own (findLtPlusFile): by name, then by MD5,
+//   so a copy named in another case (`LTPlus-79-4C30-3.0.bin` and `LTPlus-79-4c30-3.0.bin` by different
+//   sources) or renamed is found too.
 // - The save dialog is the browser's save picker (files.ts): where the original logs the dialog's FileName (a
 //   full path) the log has the picked file's name, the only part a page is given.
 // - The dumps' local `image` (0x40000 bytes on the stack) is uninitialised beyond what was read (docs/PLAN.md,
@@ -20,7 +21,6 @@
 // - The Find*SectorDiffs are async: they end with Application::DoEvents().
 
 import { AtaContext, AtapiDataIn, AtapiDataOut, AtapiNonData, InitAtaContext, type Ref } from '../ata/ata';
-import { getHashFromBuffer } from '../crypto/md5';
 import {
   Application,
   Cursors,
@@ -41,6 +41,7 @@ import {
   hitachiRead79,
 } from '../generated/data/form1_data';
 import { FormatHexString } from '../firmware/format';
+import { findLtPlusFile } from '../firmware/ltplus';
 import { fileExists, saveFileDialog, writeFileHandle, writeFileInFolder } from './files';
 import { Form1 } from './form1';
 import { AtaChannelInfo } from './structs';
@@ -565,47 +566,13 @@ const STOCK: readonly (readonly [number, string, string, string])[] = [
   [0xcac9faa7, 'Drive is rev 0079-4E10', 'orig79-4e10.bin', 'a61fa8b34dfe21531d1428346d68149d'],
 ];
 
-/**
- * firmware\<name> in the working folder: fopen's file, found without regard to case (a Windows path's rule).
- * Null where fopen would fail.
- */
-async function openFirmwareFile(form: Form1, name: string): Promise<File | null> {
-  if (!form.workingFolder) return null;
-  let folder: FileSystemDirectoryHandle;
-  try {
-    folder = await form.workingFolder.getDirectoryHandle('firmware');
-  } catch {
-    return null;
-  }
-  try {
-    return await (await folder.getFileHandle(name)).getFile();
-  } catch {
-    // Not there by that name: look for the same name in another case.
-  }
-  try {
-    for await (const [entry, handle] of folder.entries()) {
-      if (handle.kind === 'file' && entry.toLowerCase() === name.toLowerCase())
-        return await (handle as FileSystemFileHandle).getFile();
-    }
-  } catch {
-    // A folder that can't be listed has nothing more to offer.
-  }
-  return null;
-}
-
-/** md5.getHashFromFile: the lowercase hex MD5 of the whole file. */
-async function hashFromFile(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return getHashFromBuffer(bytes, bytes.length);
-}
-
 Form1.prototype.AutoLoadLtPlusFirmware = async function (
   this: Form1,
   revChecksum: number,
   checksum: number,
 ): Promise<number> {
-  // AutoLoadLtPlusFirmware: the original reads firmware\<name> next to JungleFlasher.exe; here it is the `firmware`
-  // folder in the working folder. Its 15 `if` pairs and 15 "Non-Stock" boxes are the table LT_PLUS.
+  // AutoLoadLtPlusFirmware: the original reads firmware\<name> next to JungleFlasher.exe; here it is the firmware
+  // folder (decision 10). Its 15 `if` pairs and 15 "Non-Stock" boxes are the table LT_PLUS.
   revChecksum >>>= 0;
   checksum >>>= 0;
   const row = LT_PLUS.find((r) => r[0] === revChecksum);
@@ -626,23 +593,23 @@ Form1.prototype.AutoLoadLtPlusFirmware = async function (
     return 1;
   }
   this.logTextBox.AppendText('\r\n' + row[2] + '\r\n');
-  const path = (this.workingFolder ? this.workingFolderPath + '\\' : '') + 'firmware\\' + row[4];
-  const file = await openFirmwareFile(this, row[4]);
-  if (!file) {
-    await MessageBox.Show("Can't open file" + ' ' + path, 'Auto-Load LT-Plus', MessageBoxButtons.OK);
+  const { folder, path } = await this.GetFirmwareFolder();
+  const found = await findLtPlusFile(folder, row[4], row[5]);
+  if (!found.file && !found.wrongHash) {
+    await MessageBox.Show("Can't open file" + ' ' + path + row[4], 'Auto-Load LT-Plus', MessageBoxButtons.OK);
     return 1;
   }
-  if ((await hashFromFile(file)) !== row[5]) {
+  if (!found.file) {
     await MessageBox.Show('LT-Plus file failed MD5 hash check!', 'Flash LT-Plus', MessageBoxButtons.OK);
     return 1;
   }
   this.logTextBox.AppendText('Auto-');
-  await this.LoadFirmwareFile(file, 1);
+  await this.LoadFirmwareFile(found.file, 1);
   return 0;
 };
 
 Form1.prototype.AutoLoadStockFirmware = async function (this: Form1, revChecksum: number): Promise<number> {
-  // AutoLoadStockFirmware: the `firmware` folder in the working folder, as AutoLoadLtPlusFirmware.
+  // AutoLoadStockFirmware: the firmware folder (decision 10), as AutoLoadLtPlusFirmware.
   revChecksum >>>= 0;
   const row = STOCK.find((r) => r[0] === revChecksum);
   if (!row) {
@@ -650,18 +617,22 @@ Form1.prototype.AutoLoadStockFirmware = async function (this: Form1, revChecksum
     return 1;
   }
   this.logTextBox.AppendText('\r\n' + row[1] + '\r\n');
-  const path = (this.workingFolder ? this.workingFolderPath + '\\' : '') + 'firmware\\' + row[2];
-  const file = await openFirmwareFile(this, row[2]);
-  if (!file) {
-    await MessageBox.Show("Can't open file" + ' ' + path, 'Auto-Load Stock f/w', MessageBoxButtons.OK);
+  const { folder, path } = await this.GetFirmwareFolder();
+  const found = await findLtPlusFile(folder, row[2], row[3]);
+  if (!found.file && !found.wrongHash) {
+    await MessageBox.Show(
+      "Can't open file" + ' ' + path + row[2],
+      'Auto-Load Stock f/w',
+      MessageBoxButtons.OK,
+    );
     return 1;
   }
-  if ((await hashFromFile(file)) !== row[3]) {
+  if (!found.file) {
     await MessageBox.Show('Orig bin file failed MD5 hash check!', 'Restore Firmware', MessageBoxButtons.OK);
     return 1;
   }
   this.logTextBox.AppendText('Auto-');
-  await this.LoadFirmwareFile(file, 1);
+  await this.LoadFirmwareFile(found.file, 1);
   return 0;
 };
 

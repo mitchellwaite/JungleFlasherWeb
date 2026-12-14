@@ -59,9 +59,16 @@ The Hitachi-LG GDR-3120L is ported (phase 7), on the Hitachi GDR3120 tab in Port
 check, Mode B, the revision, the tray, the 47/59 unlock and the 79 Unlock CD (automatic and manual), the
 dump (Classic and RAM Upload), Manual and Auto Spoof, Flash LT-Plus, Restore to Stock, Fix Checksum and Free
 Flash, and FirmwareTool 32 for Hitachi images (encrypted ones included, and the encrypted `Hit_CFW.e.bin`). It
-runs end to end on the simulator, whose drive follows the GDR3120L's own firmware. On a real 0046 the dump
-works; Flash LT-Plus can't find its firmware yet (the auto-load looks in the working folder's `firmware` folder).
-It is still in progress.
+runs end to end on the simulator, whose drive follows the GDR3120L's own firmware. On a real 0046 the dump and
+Flash LT-Plus work, with the firmware folder (below) set; the other operations and the 47/59 and 79 unlocks are
+still to be tried on real drives.
+
+JungleFlasher reads its firmware images (the LT-Plus and stock images the auto-loads load) from the `firmware`
+folder next to JungleFlasher.exe. A page has no such folder, so it asks for one, with a dialog like Ctrl+F5's,
+the first time it starts: pick a folder holding JungleFlasher's `LTPlus-*.bin` and `orig*.bin` files (the app
+contains none; the files are found by name, then by MD5). The Options tab, after the Hitachi tab, changes it,
+shows the Backup Dir, and has JungleFlasher's settings that a desktop user set with regedit (WriteKey, NoKeepDB,
+DoCom, Delay79). That tab and the dialog are the only screens that aren't JungleFlasher's.
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from
