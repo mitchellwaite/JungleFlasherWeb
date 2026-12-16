@@ -124,6 +124,8 @@ class MessageBoxForm extends Form {
     this.StartPosition = FormStartPosition.CenterParent;
     this.MinimizeBox = false;
     this.MaximizeBox = false;
+    // A message box has no taskbar button of its own; its owner's stands for it.
+    this.ShowInTaskbar = false;
     this.Text = caption;
     this.element.classList.add('jf-messagebox');
 
@@ -180,29 +182,37 @@ class MessageBoxForm extends Form {
   }
 }
 
-export const MessageBox = {
-  /**
-   * MessageBox::Show(text, caption, buttons, icon, defaultButton). Await it where the original's code
-   * waits for the answer.
-   */
-  async Show(
-    text: string,
+type ShowArgs = [
+  text: string,
+  caption?: string,
+  buttons?: MessageBoxButtons,
+  icon?: MessageBoxIcon,
+  defaultButton?: MessageBoxDefaultButton,
+];
+
+/**
+ * MessageBox::Show(owner, text, caption, buttons, icon, defaultButton), and the same without the owner: then it is
+ * the application's active form (JungleFlasher's), as in WinForms. Await it where the original's code waits for
+ * the answer.
+ */
+function Show(owner: Form | null, ...args: ShowArgs): Promise<DialogResult>;
+function Show(...args: ShowArgs): Promise<DialogResult>;
+function Show(...args: [Form | null, ...ShowArgs] | ShowArgs): Promise<DialogResult> {
+  const [owner, rest] =
+    typeof args[0] === 'string' ? [Form.ActiveForm, args as ShowArgs] : [args[0], args.slice(1) as ShowArgs];
+  const [
+    text,
     caption = '',
-    buttons: MessageBoxButtons = MessageBoxButtons.OK,
-    icon: MessageBoxIcon = MessageBoxIcon.None,
-    defaultButton: MessageBoxDefaultButton = MessageBoxDefaultButton.Button1,
-  ): Promise<DialogResult> {
-    const index = defaultButton === 'Button3' ? 2 : defaultButton === 'Button2' ? 1 : 0;
-    const box = new MessageBoxForm(
-      text,
-      caption,
-      buttons,
-      icon,
-      Math.min(index, BUTTONS[buttons].length - 1),
-    );
-    const shown = box.ShowDialog();
-    // The default button has the focus, as in a Win32 message box.
-    setTimeout(() => box.AcceptButton?.Focus());
-    return shown;
-  },
-};
+    buttons = MessageBoxButtons.OK,
+    icon = MessageBoxIcon.None,
+    defaultButton = MessageBoxDefaultButton.Button1,
+  ] = rest;
+  const index = defaultButton === 'Button3' ? 2 : defaultButton === 'Button2' ? 1 : 0;
+  const box = new MessageBoxForm(text, caption, buttons, icon, Math.min(index, BUTTONS[buttons].length - 1));
+  const shown = box.ShowDialog(owner);
+  // The default button has the focus, as in a Win32 message box.
+  setTimeout(() => box.AcceptButton?.Focus());
+  return shown;
+}
+
+export const MessageBox = { Show };

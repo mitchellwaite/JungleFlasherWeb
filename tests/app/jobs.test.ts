@@ -10,6 +10,8 @@ vi.mock('../../src/time', () => ({
 
 import { Job_history } from '../../src/dialogs/jobHistory';
 import { Keys } from '../../src/forms/core';
+import { windows } from '../../src/forms/windows';
+import { Notepad } from '../../src/shell/notepad';
 import { Registry } from '../../src/storage/registry';
 import { FakeDir } from './fakeFolder';
 import { startForm, stubMessageBoxes } from './helpers';
@@ -181,12 +183,12 @@ describe('the key database as text', () => {
     ]);
   });
 
-  it('Ctrl+F12 opens it in a window of its own; other modifiers do not', async () => {
+  it('Ctrl+F12 opens it in Notepad, titled as the original titled Notepad; other modifiers do not', async () => {
     localStorage.clear();
     addRecord(1, RECORD);
     const { form } = await startForm('mock=liteon-phat');
     addRecord(1, RECORD);
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const notepads = (): Notepad[] => windows().filter((w): w is Notepad => w instanceof Notepad);
     const down = (modifiers: Keys, shift = false): Promise<void> =>
       form.Form1_KeyDown(null, {
         Modifiers: modifiers,
@@ -195,8 +197,12 @@ describe('the key database as text', () => {
         Control: (modifiers & Keys.Control) !== 0,
       } as never);
     await down(Keys.Control | Keys.Shift, true);
-    expect(open).not.toHaveBeenCalled();
+    expect(notepads()).toHaveLength(0);
     await down(Keys.Control);
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(notepads()).toHaveLength(1);
+    const notepad = notepads()[0]!;
+    expect(notepad.Text).toBe('JungleFlasherEx Key Database');
+    expect(notepad.textBox.Text.startsWith('JungleFlasherEx Key Database - dumped at ')).toBe(true);
+    notepad.Close();
   });
 });

@@ -1,10 +1,10 @@
 // Pop-ups drawn above everything: menus, a combo box's list, tool tips. They use the browser's top
-// layer (popover), inside the topmost modal dialog when there is one so they aren't inert under it.
+// layer (popover), in the page itself: a modal form disables only its program's windows (form.ts), so
+// nothing outside them is inert.
 
-/** Where pop-ups go: the open modal dialog on top, or the page. */
+/** Where pop-ups go: the page. */
 export function popupHost(): HTMLElement {
-  const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog.jf-dialog[open]');
-  return dialogs[dialogs.length - 1] ?? document.body;
+  return document.body;
 }
 
 export interface Popup {

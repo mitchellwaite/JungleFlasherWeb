@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asctime, Form1, sessionHeader } from '../../src/app/index';
 import { CheckState } from '../../src/forms/core';
+import { windows } from '../../src/forms/windows';
+import { Notepad } from '../../src/shell/notepad';
 import { toAnsi } from '../../src/storage/folders';
 import { Registry } from '../../src/storage/registry';
 import { startForm } from './helpers';
@@ -115,6 +117,16 @@ describe('Form1', () => {
     expect(form.keyUsbOnlyCheckBox.Checked).toBe(true);
     await form.SaveSettingsAndSessionLog();
     expect(Registry.CurrentUser.CreateSubKey('JungleFlasher').GetValue('ViaPortsOnly')).toBe('0');
+  });
+
+  it('opens the log in Notepad on a double-click, titled as the original titled Notepad', async () => {
+    const { form } = await startForm('mock=liteon-phat');
+    form.currentJobName = 'job1';
+    form.logTextBox_DoubleClick();
+    const notepad = windows().find((w) => w instanceof Notepad);
+    expect(notepad?.Text).toBe('JungleFlasherEx log - job1');
+    expect((notepad as Notepad).textBox.Text).toBe(form.logTextBox.Text);
+    notepad?.Close();
   });
 
   it('unchecks Via Ports Only that an earlier session saved checked', async () => {

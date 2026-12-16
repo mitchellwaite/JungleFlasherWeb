@@ -46,8 +46,9 @@ These are my choices; each can be changed before the phase that depends on it st
    (Form1's 688 x 608 MinimumSize around its 682 x 576 client area is exactly that). The phase 1
    fidelity screenshots should come from the XP VM with Luna on.
    Font: Microsoft Sans Serif 8.25 pt (11 px), as WinForms' default, with Tahoma and Arial as fallbacks.
-4. **The window is drawn as a window**: a 682 x 576 client area with a title bar, centred in the page, so
-   the nine dialogs can open over it as modal windows the way they do on the desktop.
+4. **The window is drawn as a window**: a 682 x 576 client area with a title bar, so the nine dialogs can
+   open over it as modal windows the way they do on the desktop. At first it was centred in the page; it is
+   now a window on the desktop of decision 12, centred there at startup (`CenterScreen`) and movable.
 5. **Features a browser can't have stay visible and disabled**, their tooltips the original's (at first they
    said why; the user's decision, 2026-12-14, is that tooltips on JungleFlasher's controls stay the original's
    word for word, so a control reads as it did if it is ever enabled again): the PC
@@ -101,8 +102,9 @@ These are my choices; each can be changed before the phase that depends on it st
    IDENTIFY templates, the 276-byte spoof blocks, the Hitachi RAM code it uploads to read and flash).
    The original can't work without them, and neither can the port.
 8. **Dropped, with nothing in their place**: the port I/O kernel driver and PCI scan, the single-instance
-   mutex and its `EasyToFind*` hand-off boxes, Explorer verbs (`RegisterBinFileVerbs`), Notepad (the key
-   database opens in the app's own text view), window position in the registry.
+   mutex and its `EasyToFind*` hand-off boxes, Explorer verbs (`RegisterBinFileVerbs`), window position in the
+   registry. Notepad, which the log and the key database opened in, was dropped at first (a browser window of
+   the app's own showed the text); it is the desktop's Notepad now (decision 12).
 9. **No Welcome splash** (the user's decision, 2026-12-12). The original shows its Welcome form (a title,
    a support link and the logo, closing itself after 4 s) at startup when there are no command-line
    arguments, which a browser never has. JungleFlasherWeb neither generates nor ports the form, its
@@ -152,6 +154,45 @@ These are my choices; each can be changed before the phase that depends on it st
      show the button and never return; the second's tooltip says the dev server stopped. This leans on how
      Vite 8's client handles its messages (one at a time, listeners awaited), checked against a dev server
      stopped and started again; a Vite upgrade should be checked the same way.
+12. **A Windows XP desktop** (the user's request, 2026-12-16): the windows sit on a desktop with icons and a
+   taskbar, and the log opens in a Notepad of the web version's own. JungleFlasherWeb's own, like the Options
+   tab: nothing of it is generated, and none of it changes JungleFlasher's windows, texts or behaviour. Drawn in
+   CSS and SVG of its own (`src/shell/shell.css`, `src/shell/icons.ts`): no artwork of Windows' (the Bliss
+   wallpaper, the flag on the Start button, its icons, its sounds); the desktop is the theme's plain XP blue.
+   - **Windows** (`forms/windows.ts`, `forms/form.ts`): every shown form is a window on the desktop. A framed one
+     moves by its caption (kept on the desktop), and its minimize box sends it to the taskbar (JungleFlasher's
+     has one; its maximize box is disabled, as its design says). A sizable one (Notepad; also Load RGH Exports,
+     whose design leaves its border sizable) resizes from its edges, and maximizes from its maximize box or a
+     double-click on its caption. Clicking a window brings it to the front with an active caption; the others
+     draw Luna's inactive caption. Owned windows stay above their owner and are hidden with it.
+   - **Modal windows** disable only the windows of their own program (`WindowTask`), as WinForms' modal loop
+     disables its thread's: a JungleFlasher message box disables JungleFlasher's windows, not Notepad or the
+     taskbar. Clicking a disabled window brings up its modal window, flashing its caption. Until this decision a
+     dialog was a `<dialog>` opened with `showModal()`, which disables the whole page. Escape clicks a form's
+     CancelButton and Tab goes round a window's controls, which the `<dialog>` had done.
+   - **The taskbar** (`shell/taskbar.ts`): the Start button, a button for each window that shows in the taskbar
+     (`ShowInTaskbar`, from the designs: JungleFlasher's dialogs have one, as WinForms gave them, except Load
+     DVDKey Extracts and Load RGH Exports; message boxes have none), in the order they opened, and the clock.
+     A button activates its window, or minimizes it when it is the active one.
+   - **The Start menu**: the programs on the left (JungleFlasherWeb, Notepad), places on the right (Session
+     Log: the log, as a double-click on it; Drive Flashing Guide: the page the original's wiki links open).
+     **The desktop's icons**: JungleFlasherWeb, Notepad and Drive Flashing Guide; a double-click opens one. The
+     key database has nothing on the desktop or in the Start menu: it stays in JungleFlasher's window (the
+     user, 2026-12-16).
+   - **Notepad** (`shell/notepad.ts`): where JungleFlasher started notepad.exe and set its caption and text
+     (`logTextBox_DoubleClick`, "JungleFlasherEx log - " and the job name; `ShowKeyDatabaseInNotepad`,
+     "JungleFlasherEx Key Database"), the desktop's Notepad opens with that caption and text, unmodified. It is a
+     program of its own: File (New, Open..., Save, Save As..., Exit, through the browser's file pickers), Edit
+     (Undo, Cut, Copy, Paste, Delete, Select All, Time/Date) and Format's Word Wrap; it asks to save changed text
+     before it closes. It reads a file as Notepad does (a byte order mark, else UTF-8 if valid, else ANSI) and
+     saves ANSI, or UTF-8 with a byte order mark when ANSI can't hold the text. It needed a menu bar
+     (`MainMenu`, `Form.Menu`) and TextBox's `Modified`, `AcceptsTab`, `SelectedText` and editing commands.
+   - **JungleFlasher can't be closed**: its window closes with the page, as before, and its close box does
+     nothing. Closing it and starting it again from the Start menu would need Form1 to let go of the adapter, the
+     kits and the backend's attach and detach events, which it never had to; its icon and Start menu line bring
+     its window to the front instead.
+   - The page is at least 688 x 638 (JungleFlasher's window over the 30 px taskbar); a smaller one scrolls.
+     Keys the browser keeps can't be had: Alt+Tab, the Windows key, Ctrl+Esc, and Notepad's Ctrl+N.
 
 ## Architecture
 
@@ -332,7 +373,7 @@ settings survive a reload. (The screenshots matching apart from the theme's rend
   - Form1_KeyDown: Ctrl+F5 (working folder), Ctrl+F6, Ctrl+F7 (new session), Ctrl+F8 and
     Ctrl+Shift+F12.
   - The three link labels, and logTextBox_DoubleClick (the log in a window of its own, in place of
-    Notepad).
+    Notepad; the desktop's Notepad since decision 12).
   - Opening and dropping files into Source and Target. Files are read; LoadFirmwareFile's parsing is
     phase 4.
   - `disableWhatABrowserCantDo` (decision 5), keeping the original's tooltips.
@@ -1320,7 +1361,7 @@ import, which are ported), so they are not.
   missing folder does).
 - **Job History** (`dialogs/jobHistory.ts`, `app/jobs.ts`), Load Last File, Open Job Folder, Ctrl+F10
   (`AddSourceKeyToDatabase`) and Ctrl+F12 (`ShowKeyDatabaseInNotepad`, in the app's own text window, decision
-  8). Detection's barcode lookup in the key database (`IdentifySelectedDrive`) and the common DG-16D2S
+  8; the desktop's Notepad since decision 12). Detection's barcode lookup in the key database (`IdentifySelectedDrive`) and the common DG-16D2S
   barcode's box and Barcode Search in `GetOrAddKeyDatabaseIndex` are in.
 - **Update Serial Info** (`dialogs/fixSerial.ts`, `RepairSourceSerial` in `app/serial.ts`): from a double-click
   on the Source's serial or the Yes in Loading Dummy.bin's box.

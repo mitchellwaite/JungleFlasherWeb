@@ -1,5 +1,5 @@
-// What the original did with Windows' file dialogs and Notepad, done with the browser's file picker
-// and a window of its own.
+// What the original did with Windows' file dialogs, done with the browser's file picker. (What it did with
+// Notepad is the desktop's Notepad: shell/notepad.ts.)
 //
 // Not in the original: a browser opens its file picker only within a few seconds of a click or a key press (the
 // page's user activation), and refuses it after that ("Must be handling a user gesture to show a file picker").
@@ -113,22 +113,6 @@ export async function openFileDialog(
   );
   const handle = handles?.[0];
   return handle ? { file: await handle.getFile(), handle } : null;
-}
-
-/** Opens `text` in a window of its own, as the original put it into Notepad. */
-export function openTextWindow(title: string, text: string): void {
-  const w = window.open('', '_blank', 'popup,width=760,height=560');
-  if (!w) return;
-  const doc = w.document;
-  doc.title = title;
-  const style = doc.createElement('style');
-  style.textContent =
-    'html,body{margin:0;height:100%}textarea{box-sizing:border-box;width:100%;height:100%;margin:0;border:0;padding:2px 4px;font:13px "Lucida Console",Consolas,monospace;resize:none;outline:none;white-space:pre;}';
-  const area = doc.createElement('textarea');
-  area.value = text.replace(/\r\n/g, '\n');
-  area.spellcheck = false;
-  doc.head.append(style);
-  doc.body.append(area);
 }
 
 /** File::Exists for a file in a folder (the working folder): false when there is no folder. */

@@ -52,7 +52,9 @@ src/
   time.ts            sleep (Sleep), timeGetTime and Beep (through Web Audio)
   forms/             the WinForms-like runtime: Control, Button, Label, TextBox, CheckBox, RadioButton,
                      GroupBox, TabControl, ComboBox, ListBox, PictureBox, LinkLabel, DataGrid,
-                     ContextMenu, ToolTip, Form (modal dialogs), MessageBox, Application.DoEvents
+                     ContextMenu, MainMenu, ToolTip, Form (windows: moved, minimized, modal), MessageBox,
+                     Application.DoEvents; windows.ts (the desktop's z-order, the active window, the
+                     programs a modal window disables)
   app/               Form1: form1.ts (the class, its state, load and menus), ports.ts (the adapter,
                      WndProc, the port list), drives.ts (drive detection), kits.ts (the CK3i and CK3 Pro:
                      the kit list, power and tray hooks, the LCD menu), phat.ts (the Lite-On phat's
@@ -92,6 +94,10 @@ src/
   storage/           registry.ts (the registry: settings in localStorage), keydb.ts (the key database,
                      HKCU\JF_KeyDB, in memory and IndexedDB), folders.ts (the working folder and job
                      folders, and the key database's paths under it)
+  shell/             the Windows XP desktop (PLAN decision 12, not from the decompilation): index.ts
+                     (startShell), desktop.ts (its icons), taskbar.ts (the taskbar, Start menu and clock),
+                     notepad.ts (Notepad: the log and the key database's report open in it), icons.ts,
+                     shell.css
   dev/               reload.ts: the dev server's reload button (PLAN decision 11; main.ts loads it only
                      under npm run dev)
   generated/         written by tools/, never edited by hand: ui/<Form>.ts (each form's design, typed by
@@ -132,7 +138,10 @@ docs/PLAN.md         the plan and its status
 - **Same UI.** Layouts come from the designer code through `tools/`, not by hand: positions, sizes, texts,
   fonts, tab order, visibility and enabled state as `InitializeComponent` sets them. Fix a layout by
   fixing the generator. The one exception is the Options tab (`app/optionsTab.ts`, docs/PLAN.md decision 10),
-  the user's addition: JungleFlasherWeb's own settings go there, not onto JungleFlasher's tabs. A control for something the web version can't do stays where it is, disabled,
+  the user's addition: JungleFlasherWeb's own settings go there, not onto JungleFlasher's tabs. The desktop
+  around the windows (`src/shell`, decision 12) is the user's addition too, written by hand: it adds nothing to
+  JungleFlasher's windows, and its artwork is drawn for it, none of it Windows'. A control for something the web
+  version can't do stays where it is, disabled,
   with the original's tooltip (or none, if it had none): tooltips on JungleFlasher's controls are always the
   original's, word for word, so a control reads as it did if it is ever enabled again (the user's rule,
   2026-12-14).

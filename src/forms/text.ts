@@ -88,6 +88,8 @@ export class TextBox extends Control {
   #scrollBars: ScrollBars = ScrollBars.None;
   #wordWrap = true;
   #maxLength = 32767;
+  #modified = false;
+  #acceptsTab = false;
 
   constructor() {
     super('jf-textbox', 100, 20);
@@ -102,7 +104,18 @@ export class TextBox extends Control {
     input.className = 'jf-textbox-input';
     input.spellcheck = false;
     input.autocomplete = 'off';
-    input.addEventListener('input', () => this.textEdited(this.#valueText()));
+    input.addEventListener('input', () => {
+      this.#modified = true;
+      this.textEdited(this.#valueText());
+    });
+    // AcceptsTab: Tab types a tab, as in Notepad, rather than moving the focus.
+    input.addEventListener('keydown', (event) => {
+      const e = event as KeyboardEvent;
+      if (e.keyCode !== Keys.Tab || !this.#acceptsTab || !this.#multiline || e.ctrlKey || e.altKey) return;
+      if (this.#readOnly) return;
+      e.preventDefault();
+      this.#insert('\t');
+    });
     return input;
   }
 
@@ -126,6 +139,8 @@ export class TextBox extends Control {
 
   protected override renderText(text: string): void {
     this.#input.value = this.#forInput(text);
+    // As WM_SETTEXT clears an edit control's modify flag.
+    this.#modified = false;
   }
 
   /** A textarea holds "\n" line breaks (browsers normalize to them; this doesn't rely on it). */
@@ -184,6 +199,22 @@ export class TextBox extends Control {
   set MaxLength(value: number) {
     this.#maxLength = value;
     this.#input.maxLength = value;
+  }
+
+  /** TextBoxBase.Modified: the user changed the text since it was last set (Text clears it). */
+  get Modified(): boolean {
+    return this.#modified;
+  }
+  set Modified(value: boolean) {
+    this.#modified = value;
+  }
+
+  /** TextBoxBase.AcceptsTab: in a multiline box, Tab types a tab. */
+  get AcceptsTab(): boolean {
+    return this.#acceptsTab;
+  }
+  set AcceptsTab(value: boolean) {
+    this.#acceptsTab = value;
   }
 
   get ScrollBars(): ScrollBars {
@@ -249,6 +280,56 @@ export class TextBox extends Control {
 
   get SelectedText(): string {
     return this.#input.value.substring(this.#input.selectionStart ?? 0, this.#input.selectionEnd ?? 0);
+  }
+  /** Replaces the selection, as typing would: it can be undone, and the box is Modified. */
+  set SelectedText(text: string) {
+    this.#insert(this.#forInput(text));
+  }
+
+  /** Types `text` over the selection: through the browser's editing, so Undo takes it back. */
+  #insert(text: string): void {
+    const input = this.#input;
+    input.focus({ focusVisible: false } as FocusOptions);
+    const typed =
+      typeof document.execCommand === 'function' &&
+      document.execCommand(text === '' ? 'delete' : 'insertText', false, text);
+    if (typed) return;
+    // A page without execCommand (the tests): set the text directly.
+    input.setRangeText(text, input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end');
+    this.#modified = true;
+    this.textEdited(this.#valueText());
+  }
+
+  /** TextBoxBase.Undo: the browser's undo of the last edit. */
+  Undo(): void {
+    this.#input.focus({ focusVisible: false } as FocusOptions);
+    document.execCommand('undo');
+  }
+
+  /** TextBoxBase.Cut: the selection to the clipboard, removed. */
+  Cut(): void {
+    this.#input.focus({ focusVisible: false } as FocusOptions);
+    document.execCommand('cut');
+  }
+
+  /** TextBoxBase.Copy: the selection to the clipboard. */
+  Copy(): void {
+    this.#input.focus({ focusVisible: false } as FocusOptions);
+    document.execCommand('copy');
+  }
+
+  /**
+   * TextBoxBase.Paste: the clipboard's text over the selection. A page reads the clipboard only when the user lets
+   * it (the browser asks), so this is async; nothing is pasted when the browser refuses.
+   */
+  async Paste(): Promise<void> {
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      return;
+    }
+    this.SelectedText = text;
   }
 
   /** Select(start, length) selects text; Select() focuses, as Control.Select. */

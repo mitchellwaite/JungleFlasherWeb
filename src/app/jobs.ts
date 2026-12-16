@@ -8,8 +8,8 @@
 //   database's paths, which are made of that folder's path and job folder names. A path outside it is "not found".
 // - The Open Job Folder dialog's start folder is the job folder's handle, when it has one; Path::GetFullPath of the
 //   picked file is the file itself.
-// - ShowKeyDatabaseInNotepad opens the text in a window of the app's own (files.ts, docs/PLAN.md, decision 8), not
-//   Notepad: the Process, FindWindow and WM_SETTEXT calls are dropped.
+// - ShowKeyDatabaseInNotepad opens the text in the desktop's Notepad (shell/notepad.ts, docs/PLAN.md, decision 12),
+//   in place of the Process, FindWindow and WM_SETTEXT calls.
 // - The CBT hook lines around each MessageBox::Show are dropped.
 //
 // Kept from the original: Open Job Folder tests the folder that holds the WorkingDir, not the WorkingDir;
@@ -23,7 +23,8 @@ import { MessageBox } from '../forms/messagebox';
 import { fileAtPath, folderAtPath } from '../storage/folders';
 import { Registry } from '../storage/registry';
 import { convertToInt } from './convert';
-import { openFileDialog, openTextWindow } from './files';
+import { openFileDialog } from './files';
+import { openNotepad } from '../shell/notepad';
 import { asctime, Form1 } from './form1';
 import './firmware';
 import './keys';
@@ -165,6 +166,6 @@ Form1.prototype.KeyDatabaseReport = function (this: Form1): string {
 };
 
 Form1.prototype.ShowKeyDatabaseInNotepad = function (this: Form1): void {
-  // ShowKeyDatabaseInNotepad: the report in a window of its own, titled as the original titles Notepad.
-  openTextWindow('JungleFlasherEx Key Database', this.KeyDatabaseReport());
+  // ShowKeyDatabaseInNotepad: the report in Notepad, titled as the original titles it.
+  openNotepad('JungleFlasherEx Key Database', this.KeyDatabaseReport());
 };

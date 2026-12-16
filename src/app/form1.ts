@@ -39,7 +39,8 @@ import { convertToInt } from './convert';
 import { usbState } from '../ata/ata';
 import { usbBackend, type UsbDeviceLike } from '../usb/device';
 import type { Pl2303 } from '../usb/pl2303';
-import { openFileDialog, openTextWindow } from './files';
+import { openFileDialog } from './files';
+import { openNotepad } from '../shell/notepad';
 import { AtaChannelInfo, CommPortInfo, isKitDevice } from './structs';
 import { withOptionsTab } from './optionsTab';
 import { APP_TITLE } from './title';
@@ -826,8 +827,9 @@ export class Form1 extends FormOf(design) {
 
   // logTextBox_DoubleClick
   logTextBox_DoubleClick(): void {
-    // Notepad, titled and filled with the log: here a window of the app's own.
-    openTextWindow(`JungleFlasherEx log - ${this.currentJobName}`, this.logTextBox.Text);
+    // Notepad, titled and filled with the log: the desktop's Notepad (shell/notepad.ts, docs/PLAN.md decision 12)
+    // in place of the Process, FindWindow and WM_SETTEXT calls.
+    openNotepad(`JungleFlasherEx log - ${this.currentJobName}`, this.logTextBox.Text);
   }
 
   // -------------------------------------------------------------------------------------------------

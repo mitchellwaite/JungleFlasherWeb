@@ -46,10 +46,7 @@ body {
 }
 
 body {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: max-content;
+  position: relative;
   background: var(--jf-desktop);
   font-family: var(--jf-font);
   font-size: var(--jf-font-size);
@@ -92,6 +89,20 @@ body {
   font-family: var(--jf-font);
   font-size: var(--jf-font-size);
   outline: none;
+}
+
+/* A shown form: a window on the desktop, placed by the form (form.ts, windows.ts). */
+.jf-control.jf-window.jf-toplevel {
+  position: absolute;
+}
+
+.jf-control.jf-window.jf-minimized {
+  display: none;
+}
+
+.jf-control.jf-window.jf-maximized,
+.jf-maximized .jf-caption {
+  border-radius: 0;
 }
 
 .jf-control.jf-window.jf-borderless {
@@ -185,8 +196,162 @@ body {
   );
 }
 
-.jf-dialog .jf-caption-close:hover {
+.jf-caption-button:not(.jf-disabled):hover {
   filter: brightness(1.12);
+}
+
+/* An inactive window (Luna's inactive caption and frame); .jf-flash is a modal window's caption flashing when its
+   disabled owner is clicked. */
+.jf-control.jf-window.jf-inactive,
+.jf-control.jf-window.jf-flash {
+  background: #7a96df;
+  box-shadow:
+    inset -1px -1px #5d79c9,
+    inset 1px 1px #7a96df,
+    inset -2px -2px #6b88d6,
+    inset 2px 2px #9db9eb,
+    inset -3px -3px #7a96df,
+    inset 3px 3px #7a96df;
+}
+
+.jf-inactive .jf-caption,
+.jf-flash .jf-caption {
+  background: linear-gradient(
+    180deg,
+    #a8c0f0 0%,
+    #7b97e0 8%,
+    #7a96df 40%,
+    #8aa5e8 88%,
+    #8aa5e8 93%,
+    #849fe4 95%,
+    #6d89d9 96%,
+    #6d89d9 100%
+  );
+  box-shadow:
+    inset 1px 1px #b4c8f3,
+    inset -1px 0 #6b88d6;
+}
+
+.jf-inactive .jf-caption-text,
+.jf-flash .jf-caption-text {
+  color: #d8e4f8;
+  text-shadow: none;
+}
+
+.jf-inactive .jf-caption-button,
+.jf-flash .jf-caption-button {
+  opacity: 0.6;
+}
+
+/* The menu bar (Form.Menu): Luna's flat menu bar, its items hot in the highlight colour. */
+.jf-menubar {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 19px;
+  background: var(--jf-control);
+  font:
+    11px Tahoma,
+    'Microsoft Sans Serif',
+    sans-serif;
+}
+
+.jf-menubar[hidden] {
+  display: none;
+}
+
+.jf-menubar-item {
+  display: flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  white-space: pre;
+  cursor: default;
+}
+
+.jf-menubar-item:hover,
+.jf-menubar-item.jf-open {
+  background: var(--jf-highlight);
+  color: #fff;
+}
+
+.jf-menubar-item.jf-disabled {
+  color: var(--jf-gray-text);
+}
+
+/* A sizable window's edges and corners: 7 px to take, the 3 px frame and 4 px outside it. */
+.jf-resize {
+  position: absolute;
+  z-index: 3;
+}
+
+.jf-resize-n,
+.jf-resize-s {
+  left: 8px;
+  right: 8px;
+  height: 7px;
+  cursor: ns-resize;
+}
+
+.jf-resize-e,
+.jf-resize-w {
+  top: 8px;
+  bottom: 8px;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.jf-resize-ne,
+.jf-resize-nw,
+.jf-resize-se,
+.jf-resize-sw {
+  width: 12px;
+  height: 12px;
+}
+
+.jf-resize-n,
+.jf-resize-ne,
+.jf-resize-nw {
+  top: -4px;
+}
+
+.jf-resize-s,
+.jf-resize-se,
+.jf-resize-sw {
+  bottom: -4px;
+}
+
+.jf-resize-e,
+.jf-resize-ne,
+.jf-resize-se {
+  right: -4px;
+}
+
+.jf-resize-w,
+.jf-resize-nw,
+.jf-resize-sw {
+  left: -4px;
+}
+
+.jf-resize-ne,
+.jf-resize-sw {
+  cursor: nesw-resize;
+}
+
+.jf-resize-nw,
+.jf-resize-se {
+  cursor: nwse-resize;
+}
+
+/* Over a window a modal form disabled: it takes the clicks. */
+.jf-window-blocker {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+
+.jf-window-blocker[hidden] {
+  display: none;
 }
 
 .jf-caption-button svg {
@@ -202,24 +367,6 @@ body {
   position: relative;
   overflow: hidden;
   background: var(--jf-back);
-}
-
-/* A modal form: the <dialog> is placed by the form; the page behind it stays as it is. */
-.jf-dialog {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  max-width: none;
-  max-height: none;
-  overflow: visible;
-  color: inherit;
-}
-
-.jf-dialog::backdrop {
-  background: transparent;
 }
 
 .jf-cursor-wait,
@@ -912,6 +1059,11 @@ body {
   padding: 0 22px 0 17px;
   white-space: pre;
   cursor: default;
+}
+
+.jf-menu-shortcut {
+  margin-left: auto;
+  padding-left: 24px;
 }
 
 .jf-menu-item.jf-hot {

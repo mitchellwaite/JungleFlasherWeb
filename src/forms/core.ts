@@ -142,6 +142,8 @@ export const Keys = {
   D9: 57,
   A: 65,
   C: 67,
+  O: 79,
+  S: 83,
   V: 86,
   X: 88,
   Z: 90,
@@ -401,6 +403,13 @@ export const FormStartPosition = {
 } as const;
 export type FormStartPosition = ValueOf<typeof FormStartPosition>;
 
+export const FormWindowState = {
+  Normal: 'Normal',
+  Minimized: 'Minimized',
+  Maximized: 'Maximized',
+} as const;
+export type FormWindowState = ValueOf<typeof FormWindowState>;
+
 export const MessageBoxButtons = {
   OK: 'OK',
   OKCancel: 'OKCancel',
@@ -480,6 +489,7 @@ const FONT_FALLBACKS: Record<string, string> = {
   'Microsoft Sans Serif': "'Microsoft Sans Serif', Tahoma, Arial, sans-serif",
   'Courier New': "'Courier New', Courier, monospace",
   Tahoma: "Tahoma, 'Microsoft Sans Serif', Arial, sans-serif",
+  'Lucida Console': "'Lucida Console', Consolas, 'Courier New', monospace",
 };
 
 export class Font {

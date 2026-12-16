@@ -81,6 +81,11 @@ export class MenuItem extends Menu {
   Enabled = true;
   Visible = true;
   Checked = false;
+  /**
+   * Not WinForms: the text .NET draws right of an item for its Shortcut ("Ctrl+S"). Only drawn: the form's
+   * KeyDown handles the keys.
+   */
+  ShortcutText = '';
   /** @internal */
   _parent: Menu | null = null;
 
@@ -129,6 +134,27 @@ export class ContextMenu extends Menu {
   }
 }
 
+/** A form's menu bar (Form.Menu): its items are the bar's, each opening its own items as a drop-down. */
+export class MainMenu extends Menu {}
+
+/**
+ * @internal Opens a menu bar item's drop-down at page coordinates, under the bar (`below` is the bar's height, for
+ * flipping it above when it doesn't fit). Clicks in `keepOpenFor` (the bar) don't close it; `onClose` is called
+ * once, however it closes. Returns its close.
+ */
+export function showDropDown(
+  item: MenuItem,
+  x: number,
+  y: number,
+  below: number,
+  options: { onClose: () => void; keepOpenFor: readonly Element[] },
+): () => void {
+  item.Popup.invoke(item, EventArgs.Empty);
+  const view = new MenuView(item, null);
+  view.open(x, y, below, options);
+  return () => view.close();
+}
+
 /** One open menu level: the pop-up and its keyboard and mouse handling. */
 class MenuView {
   readonly #menu: Menu;
@@ -144,7 +170,12 @@ class MenuView {
     this.#parent = parent;
   }
 
-  open(x: number, y: number, below?: number): void {
+  open(
+    x: number,
+    y: number,
+    below?: number,
+    options: { onClose?: () => void; keepOpenFor?: readonly Element[] } = {},
+  ): void {
     const element = document.createElement('div');
     element.className = 'jf-menu';
     element.setAttribute('role', 'menu');
@@ -166,6 +197,12 @@ class MenuView {
       text.className = 'jf-menu-text';
       text.textContent = stripMnemonic(item.Text);
       row.append(text);
+      if (item.ShortcutText) {
+        const shortcut = document.createElement('span');
+        shortcut.className = 'jf-menu-shortcut';
+        shortcut.textContent = item.ShortcutText;
+        row.append(shortcut);
+      }
       const index = this.#rows.length;
       row.addEventListener('mouseenter', () => this.#hover(index));
       row.addEventListener('mousedown', (e) => e.preventDefault());
@@ -178,7 +215,14 @@ class MenuView {
       element,
       x,
       y,
-      { group: this.#parent ? undefined : 'menu', onClose: () => this.#closed() },
+      {
+        group: this.#parent ? undefined : 'menu',
+        keepOpenFor: options.keepOpenFor,
+        onClose: () => {
+          this.#closed();
+          options.onClose?.();
+        },
+      },
       below,
     );
     element.focus();

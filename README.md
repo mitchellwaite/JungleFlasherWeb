@@ -68,7 +68,14 @@ folder next to JungleFlasher.exe. A page has no such folder, so it asks for one,
 the first time it starts: pick a folder holding JungleFlasher's `LTPlus-*.bin` and `orig*.bin` files (the app
 contains none; the files are found by name, then by MD5). The Options tab, after the Hitachi tab, changes it,
 shows the Backup Dir, and has JungleFlasher's settings that a desktop user set with regedit (WriteKey, NoKeepDB,
-DoCom, Delay79). That tab and the dialog are the only screens that aren't JungleFlasher's.
+DoCom, Delay79). That tab and the dialog are the only screens that aren't JungleFlasher's, apart from the
+desktop around them.
+
+The windows sit on a Windows XP desktop: they move by their captions, minimize to a taskbar with a Start
+button, a button for each window and a clock, and a message box holds up only the program it belongs to. The
+desktop's icons and the Start menu bring up JungleFlasher's window and open Notepad and the drive flashing
+guide. A double-click on the log opens it in Notepad, as
+JungleFlasher did; Notepad also opens, edits and saves text files. JungleFlasher's window closes with the page.
 
 The first time, the browser has to be told the page may use the adapter: at startup a box asks for it,
 and its OK opens the browser's list of USB devices; pick the X360USB PRO there. (The list also opens from

@@ -1,0 +1,362 @@
+/* The desktop and the taskbar (src/shell, docs/PLAN.md decision 12): Windows XP's Luna taskbar and Start menu,
+   drawn in CSS, on the theme's plain desktop blue (--jf-desktop). The page is at least big enough for
+   JungleFlasher's window (688 x 608) over the 30 px taskbar; a smaller one scrolls. */
+
+body {
+  min-width: 688px;
+  min-height: 638px;
+}
+
+.jf-desktop {
+  position: absolute;
+  inset: 0 0 30px;
+  z-index: 0;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   The icons: a column from the top left, 75 px apart */
+
+.jf-desktop-icons {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  padding: 6px 2px;
+}
+
+.jf-desktop-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: 76px;
+  height: 75px;
+  padding-top: 3px;
+  outline: none;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.jf-desktop-icon img {
+  width: 32px;
+  height: 32px;
+}
+
+.jf-desktop-icon span {
+  margin-top: 3px;
+  padding: 0 2px 1px;
+  max-width: 72px;
+  color: #fff;
+  font:
+    11px Tahoma,
+    'Microsoft Sans Serif',
+    sans-serif;
+  line-height: 13px;
+  text-align: center;
+  text-shadow: 1px 1px 1px #000;
+  overflow-wrap: anywhere;
+}
+
+.jf-desktop-icon.jf-selected:focus img {
+  filter: brightness(0.7) sepia(1) hue-rotate(185deg) saturate(3);
+}
+
+.jf-desktop-icon.jf-selected:focus span {
+  background: var(--jf-highlight);
+  text-shadow: none;
+  outline: 1px dotted #fff;
+  outline-offset: -1px;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   The taskbar */
+
+.jf-taskbar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  height: 30px;
+  background: linear-gradient(
+    180deg,
+    #3168d5 0%,
+    #4993e6 3%,
+    #2157d7 6%,
+    #2663e0 10%,
+    #245edb 50%,
+    #1f53cf 88%,
+    #1941a5 94%,
+    #1941a5 100%
+  );
+  color: #fff;
+  font:
+    11px Tahoma,
+    'Microsoft Sans Serif',
+    sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.jf-start {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 0 24px 2px 9px;
+  border: none;
+  border-radius: 0 12px 12px 0;
+  background: linear-gradient(
+    180deg,
+    #3a9b37 0%,
+    #64c35f 8%,
+    #42a63e 30%,
+    #389d34 60%,
+    #2f8c2c 90%,
+    #2a7c27 100%
+  );
+  box-shadow:
+    inset -3px 0 4px rgb(0 0 0 / 0.25),
+    inset 0 1px #8fd88a,
+    2px 0 3px rgb(0 0 0 / 0.35);
+  color: #fff;
+  font:
+    italic bold 18px 'Franklin Gothic Medium',
+    'Trebuchet MS',
+    Tahoma,
+    sans-serif;
+  text-shadow: 1px 1px 2px rgb(0 0 0 / 0.55);
+  cursor: default;
+  outline: none;
+}
+
+.jf-start:hover {
+  filter: brightness(1.08);
+}
+
+.jf-start.jf-pressed {
+  background: linear-gradient(180deg, #24701f 0%, #2d8a29 30%, #2a7f26 100%);
+  box-shadow:
+    inset 1px 1px 4px rgb(0 0 0 / 0.55),
+    2px 0 3px rgb(0 0 0 / 0.35);
+  filter: none;
+}
+
+.jf-start img {
+  filter: drop-shadow(1px 1px 1px rgb(0 0 0 / 0.4));
+}
+
+.jf-tasks {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 6px 0 10px;
+  overflow: hidden;
+}
+
+.jf-task {
+  display: flex;
+  flex: 0 1 160px;
+  align-items: center;
+  gap: 5px;
+  min-width: 40px;
+  height: 24px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid #1c47b8;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #5d98f5 0%, #3c81f3 15%, #3980f4 85%, #2e6fe0 100%);
+  box-shadow:
+    inset 1px 1px rgb(255 255 255 / 0.3),
+    1px 1px 1px rgb(0 0 0 / 0.2);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  outline: none;
+}
+
+.jf-task:hover {
+  background: linear-gradient(180deg, #74a9ff 0%, #5395ff 15%, #5193fd 85%, #4280ef 100%);
+}
+
+.jf-task.jf-pressed {
+  background: linear-gradient(180deg, #1a45ab 0%, #1e52b7 20%, #1d50b5 100%);
+  box-shadow: inset 1px 1px 2px rgb(0 0 0 / 0.5);
+}
+
+.jf-task img {
+  flex: none;
+}
+
+.jf-task span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.jf-tray {
+  display: flex;
+  align-items: center;
+  padding: 0 14px 0 16px;
+  border-left: 1px solid #092e7b;
+  background: linear-gradient(
+    180deg,
+    #0c59b9 0%,
+    #139ee9 4%,
+    #18b5f2 6%,
+    #139beb 10%,
+    #1290e8 50%,
+    #0d8dea 88%,
+    #0d8dea 94%,
+    #095bc9 100%
+  );
+  box-shadow: inset 1px 0 #4bb6f5;
+}
+
+.jf-clock {
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   The Start menu: a pop-up over the Start button */
+
+.jf-startmenu {
+  box-sizing: border-box;
+  width: 382px;
+  padding: 0;
+  border: 1px solid #1854c2;
+  border-radius: 7px 7px 0 0;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 2px 2px 6px rgb(0 0 0 / 0.45);
+  font:
+    11px Tahoma,
+    'Microsoft Sans Serif',
+    sans-serif;
+  outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.jf-startmenu-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 8px;
+  border-bottom: 2px solid;
+  border-image: linear-gradient(90deg, transparent, #f29d4c 15%, #f29d4c 60%, transparent) 1;
+  background: linear-gradient(
+    180deg,
+    #1868ce 0%,
+    #0e60cb 12%,
+    #1164cf 32%,
+    #1b6cd3 47%,
+    #2476dc 60%,
+    #3482e3 77%,
+    #428ee9 90%,
+    #4791eb 100%
+  );
+  color: #fff;
+  font:
+    bold 14px 'Trebuchet MS',
+    Tahoma,
+    sans-serif;
+  text-shadow: 1px 1px 1px rgb(0 0 0 / 0.6);
+}
+
+.jf-startmenu-picture {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  border: 2px solid #fff;
+  border-radius: 3px;
+  background: #d8e6fa;
+  box-shadow: 1px 1px 2px rgb(0 0 0 / 0.4);
+}
+
+.jf-startmenu-body {
+  display: flex;
+  min-height: 210px;
+}
+
+.jf-startmenu-programs,
+.jf-startmenu-places {
+  flex: 1;
+  padding: 6px 0;
+}
+
+.jf-startmenu-places {
+  border-left: 1px solid #95bdee;
+  background: #d3e5fa;
+}
+
+.jf-startmenu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 38px;
+  margin: 0 5px;
+  padding: 0 4px;
+  color: #000;
+  cursor: default;
+}
+
+.jf-startmenu-item img {
+  width: 32px;
+  height: 32px;
+}
+
+.jf-startmenu-places .jf-startmenu-item {
+  height: 30px;
+  color: #0a246a;
+  font-weight: bold;
+}
+
+.jf-startmenu-places .jf-startmenu-item img {
+  width: 24px;
+  height: 24px;
+}
+
+.jf-startmenu-item:hover {
+  background: var(--jf-highlight);
+  color: #fff;
+}
+
+.jf-startmenu-separator {
+  height: 1px;
+  margin: 5px 10px;
+  background: linear-gradient(90deg, transparent, #d5d2ca 20%, #d5d2ca 80%, transparent);
+}
+
+.jf-startmenu-places .jf-startmenu-separator {
+  background: linear-gradient(90deg, transparent, #a6c4ec 20%, #a6c4ec 80%, transparent);
+}
+
+.jf-startmenu-footer {
+  height: 34px;
+  background: linear-gradient(
+    180deg,
+    #4282d6 0%,
+    #3b85e0 3%,
+    #418ae3 10%,
+    #3786e4 26%,
+    #2e7ee1 39%,
+    #2374df 49%,
+    #196edb 62%,
+    #1468d6 75%,
+    #0f61cb 88%,
+    #0d5ec6 100%
+  );
+}

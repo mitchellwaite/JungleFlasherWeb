@@ -1,7 +1,7 @@
 import './forms/theme.css';
 import { reportMissingApis } from './app/browser';
 import { Form1 } from './app/index';
-import { APP_TITLE } from './app/title';
+import { APP_NAME, APP_TITLE } from './app/title';
 import {
   CancelEventArgs,
   EventArgs,
@@ -21,6 +21,9 @@ import { Job_history } from './dialogs/jobHistory';
 import { KeyCR } from './dialogs/keyCr';
 import { ProjectName } from './dialogs/projectName';
 import { WorkingFolder } from './dialogs/workingFolder';
+import { startShell, type ShellItem } from './shell';
+import { NOTEPAD_ICON, TEXT_DOCUMENT_ICON, WEB_LINK_ICON, WINDOW_ICON } from './shell/icons';
+import { openNotepad } from './shell/notepad';
 import { initKeyDb } from './storage/keydb';
 import { setUsbBackend } from './usb/device';
 
@@ -71,6 +74,37 @@ if (form.Icon) {
   document.head.append(favicon);
 }
 blockStrayDrops();
+
+// The desktop (shell/, docs/PLAN.md decision 12): JungleFlasher's window and Notepad's on it, its icons, the taskbar
+// and the Start menu. JungleFlasher can't be closed and started again (it closes with the page), so its icon and
+// Start menu line bring its window up. The key database stays in JungleFlasher's window, with nothing for it on the
+// desktop or in the Start menu (the user, 2026-12-16).
+const jungleFlasher: ShellItem = {
+  name: APP_NAME,
+  icon: form.Icon ?? WINDOW_ICON,
+  open: () => form.Activate(),
+};
+const notepad: ShellItem = { name: 'Notepad', icon: NOTEPAD_ICON, open: () => void openNotepad() };
+const sessionLog: ShellItem = {
+  name: 'Session Log',
+  icon: TEXT_DOCUMENT_ICON,
+  open: () => form.logTextBox_DoubleClick(),
+};
+// The page the original's three wiki links open (unlock79CdLinkLabel_LinkClicked and the others).
+const flashingGuide: ShellItem = {
+  name: 'Drive Flashing Guide',
+  icon: WEB_LINK_ICON,
+  open: () => void window.open('https://consolemods.org/wiki/Xbox_360:Drive_Flashing', '_blank', 'noopener'),
+};
+startShell(
+  {
+    user: { name: APP_NAME, picture: form.Icon },
+    programs: [jungleFlasher, notepad],
+    places: [sessionLog, 'separator', flashingGuide],
+    desktop: [jungleFlasher, notepad, flashingGuide],
+  },
+  reportError,
+);
 
 // Closing the page is closing the window: Form1_Closing, then Form1_Closed.
 window.addEventListener('pagehide', () => {
