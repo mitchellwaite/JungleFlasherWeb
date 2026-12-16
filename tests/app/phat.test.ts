@@ -13,7 +13,7 @@ import { simulateKey, resetKeyboard, VK_ESCAPE } from '../../src/forms/keyboard'
 import { SIM_OTHER_PHAT_KEY, SIM_PHAT_KEY, type SimX360Device } from '../../src/usb/sim';
 import { CheckState, DialogResult } from '../../src/forms/core';
 import { MessageBox } from '../../src/forms/messagebox';
-import { startForm, stubMessageBoxes } from './helpers';
+import { eraseForPolls, startForm, stubMessageBoxes } from './helpers';
 import type { Form1 } from '../../src/app/index';
 
 afterEach(() => {
@@ -132,12 +132,9 @@ describe('erase and write', () => {
 
   it('an erase that outlasts 0x200 polls still finishes within the wait', async () => {
     const { form, dev } = await ready();
-    dev.drive.phat!.flash.eraseMs = 1200;
-    const polls = () => dev.log.filter((e) => e.direction === 'out' && e.data[0] === 0x27).length;
-    const before = polls();
+    const erase = eraseForPolls(form, 'WritePhatVendorByte', dev.drive.phat!.flash, 0x240);
     expect(await form.ErasePhatSpiFlashChip()).toBe(1);
-    // Each poll reads the status register at least three times (the vendor byte, the exec and the read).
-    expect(polls() - before).toBeGreaterThan(0x200 * 3);
+    expect(erase.polls).toBe(0x240);
     expect(dev.drive.phat!.flash.data.every((b) => b === 0xff)).toBe(true);
     expect(form.logTextBox.Text).not.toContain('Erase did not complete!');
   });

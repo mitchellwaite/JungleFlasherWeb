@@ -6,7 +6,7 @@ import { Form1 } from '../../src/app/index';
 import { DialogResult } from '../../src/forms/core';
 import { MessageBox } from '../../src/forms/messagebox';
 import { setUsbBackend } from '../../src/usb/device';
-import { createMockBackend, type MockBackend } from '../../src/usb/sim';
+import { createMockBackend, type MockBackend, type SimSpiFlash } from '../../src/usb/sim';
 
 /** The libusb handles are module state: each test starts without any. */
 export function resetUsbState(): void {
@@ -86,4 +86,25 @@ export async function startForm(
   } else await form.Form1_Load();
   requested.mockRestore();
   return { form, mock, boxes, shown };
+}
+
+/**
+ * Makes the next erase of `flash` last exactly `polls` status polls of the SPI wait, however fast the machine polls
+ * (a timed erase outlasts fewer polls on a slow CI runner than here). `write` is the form's vendor byte write the
+ * wait polls with: each poll writes RDSR (5) to 0x8800. Returns the count of polls made while the chip was busy.
+ */
+export function eraseForPolls(
+  form: Form1,
+  write: 'WritePhatVendorByte' | 'WriteSlimVendorByte' | 'WriteSlim2VendorByte',
+  flash: SimSpiFlash,
+  polls: number,
+): { polls: number } {
+  flash.eraseMs = Infinity;
+  const seen = { polls: 0 };
+  const original = form[write].bind(form);
+  form[write] = (port, device, ready, addr, data) => {
+    if (addr === 0x8800 && data === 5 && flash.busy && ++seen.polls === polls) flash.waitIdle(Infinity);
+    return original(port, device, ready, addr, data);
+  };
+  return seen;
 }

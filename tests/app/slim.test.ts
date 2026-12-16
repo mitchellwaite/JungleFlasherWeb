@@ -14,7 +14,7 @@ import { DialogResult, MessageBoxDefaultButton } from '../../src/forms/core';
 import { MessageBox } from '../../src/forms/messagebox';
 import { resetKeyboard, simulateKey, VK_ESCAPE } from '../../src/forms/keyboard';
 import { SIM_SLIM_KEY, type SimX360Device } from '../../src/usb/sim';
-import { startForm } from './helpers';
+import { eraseForPolls, startForm } from './helpers';
 import type { Form1 } from '../../src/app/index';
 
 afterEach(() => {
@@ -229,11 +229,10 @@ describe.each(MODELS)('the %s erase and write', (model) => {
 
   it('an erase that outlasts 0x200 polls still finishes within the wait', async () => {
     const { form, dev } = await ready(model);
-    dev.drive.phat!.flash.eraseMs = 1200;
-    const polls = () => dev.log.filter((e) => e.direction === 'out' && e.data[0] === 0x27).length;
-    const before = polls();
+    const write = model === 'slim' ? 'WriteSlimVendorByte' : 'WriteSlim2VendorByte';
+    const polled = eraseForPolls(form, write, dev.drive.phat!.flash, 0x240);
     expect(await erase(form)).toBe(1);
-    expect(polls() - before).toBeGreaterThan(0x200 * 3);
+    expect(polled.polls).toBe(0x240);
     expect(dev.drive.phat!.flash.data.every((b) => b === 0xff)).toBe(true);
     expect(log(form)).not.toContain('Erase did not complete!');
   });

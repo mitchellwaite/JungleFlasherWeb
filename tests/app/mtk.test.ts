@@ -18,7 +18,7 @@ import { resetKeyboard, simulateKey, VK_CONTROL, VK_ESCAPE } from '../../src/for
 import { spiWait } from '../../src/app/phat';
 import { fwSig7485_fb } from '../../src/generated/data/form1_data';
 import { buildPhatImage, SIM_PHAT_KEY } from '../../src/usb/sim';
-import { startForm } from './helpers';
+import { eraseForPolls, startForm } from './helpers';
 import type { Form1 } from '../../src/app/index';
 
 beforeEach(() => {
@@ -984,15 +984,9 @@ describe('against the simulated phat', () => {
   it('an erase that outlasts 0x200 polls still finishes', async () => {
     const { form, phat } = await sim('liteon-phat-ixtreme', () => DialogResult.Yes);
     await form.mtkIntroButton_Click();
-    phat.flash.eraseMs = 400;
-    let polls = 0;
-    const write = form.WritePhatVendorByte.bind(form);
-    form.WritePhatVendorByte = (port, device, ready, addr, data) => {
-      if (addr === 0x8800 && data === 5) polls++;
-      return write(port, device, ready, addr, data);
-    };
+    const erase = eraseForPolls(form, 'WritePhatVendorByte', phat.flash, 0x240);
     await form.mtkEraseFlashButton_Click();
-    expect(polls).toBeGreaterThan(0x201);
+    expect(erase.polls).toBe(0x240);
     expect(log(form)).toContain('Blank verified OK !\r\n');
     expect(log(form)).not.toContain('Erase did not complete!');
   });
