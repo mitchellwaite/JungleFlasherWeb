@@ -14,13 +14,13 @@ reference was its `vs2010` branch, the same program in C++/CLI, which the decomp
 | Phase | What | State |
 |---|---|---|
 | 0 | Scaffold, generators | done (2026-12-12) |
-| 1 | The UI: every form, static, plus the behaviour that needs no drive | done but the fidelity check (2026-12-12) |
+| 1 | The UI: every form, static, plus the behaviour that needs no drive | done (2026-12-12); the fidelity check (step 5) is an optional extra, the user's decision (2026-12-14) |
 | 2 | The X360USB PRO over WebUSB, the ATA layer, drive detection | done; its hardware check passes in `npm run test:hw` (2026-12-12) |
 | 3 | The CK3i and CK3 Pro over WebUSB, and automated hardware tests (`npm run test:hw`) | done on the simulator and with the CK3i (2026-12-12), the tray seen by the user (open, close and half tray, phase 9); the CK3 Pro on hardware is left |
 | 4 | Lite-On phat DG-16D2S: dump, spoof, write, keys, Lite-On Erase | done: on the simulator, and a full flash round trip on the user's DG-16D2S with the CK3i (2026-12-12); the comparison with desktop JungleFlasher is left. The slims are phase 11 now |
 | 5 | BenQ VAD6038: unlock, dump, spoof, write | done (2026-12-12): on the simulator, and end to end on the user's VAD6038 0442 (unlock, dump, auto-load and spoof LT-Plus 3.0, erase, write, verify, power cycle, read back). Started the same day, the user's choice: a BenQ is what they have to hand |
 | 6 | Samsung TS-H943 (MS25, MS28): unlock, key, dump, spoof, write | done (2026-12-13): on the simulator, and on a working drive the user tested: read, erase, write and verify of several firmware versions, with no problems (the earlier bare PCB's stalled writes were that board) |
-| 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | in progress (2026-12-14): done on the simulator, whose drive follows the GDR3120L's own firmware (`ixtreme-hitachi`); on the user's 0046 in Chrome the dump works, and Flash LT-Plus flashed it with no problems once the firmware folder (decision 10) was set. The other operations and the 47/59 and 79 unlocks are still to be tried on a real drive. Bugs 14 to 16 are kept until the user decides |
+| 7 | Hitachi-LG GDR-3120L: Mode B, unlocks, dump, LT-Plus, restore, checksum | in progress (2026-12-14): done on the simulator, whose drive follows the GDR3120L's own firmware (`ixtreme-hitachi`); on the user's 0046 in Chrome the dump works, and Flash LT-Plus flashed it with no problems once the firmware folder (decision 10) was set. The other operations and the 79 unlock are still to be tried on a real drive, a 0079 the user has; there is no 47/59 to try its unlock on (the user, 2026-12-14). Bugs 14 to 16 are kept until the user decides |
 | 8 | FirmwareTool 32 complete, the dialogs, the key database | done (2026-12-12): on the simulator and in the browser; Key C/R's steps on the slim drives wait for phase 11. It needs no drive of its own |
 | 9 | DVDKey 32, the rest | done but SlimKey (phase 11), brought forward (2026-12-12): on the simulator, and LO83info on the user's DG-16D2S (83850C) with the CK3i, at a Half Tray Delay of 500 ms |
 | 10 | Optional: Web Serial (a DVDKey32 probe on a COM port that isn't a kit's, Xtractors), offline app | not decided |
@@ -290,14 +290,15 @@ Done (2026-12-12). What was built:
    dropping files into Source and Target (the file reading only; parsing is phase 4), the log's double
    click, `Form1_KeyDown`'s shortcuts, the link labels (to the ConsoleMods guide), disabling what a
    browser can't do (decision 5), the browser API check at startup.
-5. **Fidelity check**: screenshots of each tab and dialog of the original, taken in the decompilation's
-   XP VM or a spare PC (with the user's go-ahead), compared side by side with the app at 100% zoom;
-   differences fixed in the generator or the theme.
+5. **Fidelity check** (optional extra: the user's decision, 2026-12-14, is that the UI is close enough as it
+   is): screenshots of each tab and dialog of the original, taken in the decompilation's XP VM or a spare PC
+   (with the user's go-ahead), compared side by side with the app at 100% zoom; differences fixed in the
+   generator or the theme.
 
 Done when: every tab, sub-tab, menu and dialog of the original is there, in place, with its texts;
-settings survive a reload; the screenshots match apart from the theme's rendering.
+settings survive a reload. (The screenshots matching apart from the theme's rendering is step 5's, optional.)
 
-**Status (2026-12-12): done except step 5.** What was built:
+**Status: done (2026-12-12); step 5 is an optional extra (2026-12-14).** What was built:
 
 - `src/forms`, the runtime. `Control` (control.ts) has WinForms' semantics:
   - Enabled and Visible read through the parents.
@@ -364,8 +365,9 @@ splash, is decision 9):
 - Not ported, because a browser has no such things: the "This is a 32 bit process running on ..." and
   port I/O driver log lines, the CPU and screen checks, and the window's position.
 
-Left: **step 5, the fidelity check**. It needs JungleFlasher running in the XP VM, with the user's
-go-ahead, to take screenshots of each tab and dialog.
+**Step 5, the fidelity check, is an optional extra** (the user, 2026-12-14: the UI looks good enough as it
+is). Taking it further needs JungleFlasher running in the XP VM, with the user's go-ahead, to take
+screenshots of each tab and dialog.
 
 Step 5 started (2026-12-14) with the user's screenshot of the original's Hitachi GDR3120 tab on XP (16-bit
 colour), compared pixel for pixel with the app in headless Chrome at 100%:
@@ -1173,7 +1175,62 @@ on the simulator, through the buttons and the CK3 Pro's menu.
 problems, once the firmware folder is set. Before it, Flash LT-Plus stopped at its auto-load: it looked for
 `firmware\LTPlus-46-2.0.bin` in the working folder, where the original looks next to JungleFlasher.exe, and with
 no working folder (or a job folder) there was none; the firmware folder (decision 10) fixed that. Still to try on
-a real drive: Restore Firmware, Fix Checksum, the spoofs, a 47/59 (its unlock) and a 78/79 (the 79 Unlock CD).
+a real drive: Restore Firmware, Fix Checksum, the spoofs and a 78/79 (the 79 Unlock CD), on the user's 0079 next.
+The 47/59 unlock can't be tried: the user has no 0047 or 0059 (2026-12-14), so its Port I/O "HL" run stays
+checked on the simulator only.
+
+**The 0079's dumps match desktop JungleFlasher's** (the user, 2026-12-14): four dumps of the user's 0079, flashed with
+LT-Plus 3.0, two from desktop JungleFlasher (Port I/O and WinAPI) and two from this app (RAM Upload), are byte for byte
+the same. Each reads as rev 0079-4B00 with the Master Checksum set, and outside the key sector (0x4000 to 0x4FFF) each
+is `LTPlus-79-4b00-3.0.bin`. (Classic dumps don't apply to 78/79.)
+
+**The 0079's Flash LT-Plus failed (2026-12-14), and the drive survived.** The user had restored it to stock and
+unlocked it with the CD. Flash LT-Plus found 12 differing sectors and passed the stability test. It wrote 0x3E000 (the
+Master Checksum) and 0x3000 (LT+ code, in a sector that is blank in stock and that stock code never reads). Then the
+upload of every later sector failed ("Ram Upload Dump Failed"). An upload failure comes before the execute, so none of
+those sectors was erased. Bug 15 let the loop carry on regardless. After a power cycle, an adapter replug and a reload,
+a dump showed exactly the restored stock firmware, plus LT+ code at 0x3000 and the Master Checksum. FirmwareTool 32
+calls that dump "LT-Plus 3.0", because `ParseFirmwareImage` reads the version from the 0x3000 sector only. Desktop
+JungleFlasher then flashed the drive back to LT-Plus.
+
+**The cause was the drive** (found 2026-12-16; the user's first 0079, maybe a 79FL board). It loses a PIO reply that
+it holds for the host: during AtapiDataIn's 50 ms before the read, the command ends with status 51 and error 84 (ICRC
+and ABRT), and from then on the drive answers every command with the same 51/84 until its power is cut for a few
+seconds. Plain IDENTIFY PACKET DEVICE fails the same way (24 of 1,614 held 50 ms in 10 minutes, none of 1,613 read at
+once), more often as the drive warms and more than on earlier days, and once it returned a reply with 48 bytes zeroed
+and no error. Desktop JungleFlasher fails the same way with it, on this PC and in the XP VM. On the same adapter,
+cable and power a 0046 and a second 0079 (a 79FK board from another console) had no failures in the same soak, about
+10,000 commands each. The GDR3120L's firmware never sets error 84 (the drive's SATA link hardware does), and after a
+transfer that never completes it waits for it with no timeout, so only a power cut clears it; a console takes the data
+at once and retries, which is why the drive still works in one. The debugging aids added to this port while the cause
+was thought to be the page (a transport trace, Reload X360USB PRO on the Options tab, a wait before 02 after a release,
+a console recovery helper) were taken out again (the user, 2026-12-16).
+
+`tests/hardware/hitachi-dump.hw.test.ts` (read-only; `JF_HW_HITACHI=1`, with `JF_HW_KIT=1` for the CK3i) runs Send
+Mode-B, opens and closes the tray, the 79 Unlock (automatic) and `JF_HW_HITACHI_DUMPS` RAM-upload dumps (default 5),
+compared by MD5. Mode B reads the disc only after the tray is opened and closed (02/04/01 until then, as Send Mode-B's
+message says). With the CK3i in automatic mode the drive's eject button does nothing, so the test moves the tray with
+the kit's tray line (it moves on the line's 0-to-1 edge; in Mode B a close can take two toggles) and checks it with
+MECHANISM STATUS. After a failed dump it cuts the drive's power through the kit for 5 s (the kit's own 250 ms power
+cycle doesn't clear the 51/84). On the second 0079 (2026-12-16, the app's code as committed) it passed: Mode B, the 79
+Unlock, and five dumps, every one complete (43 s each) and all with the same MD5.
+
+The risk it showed: Flash LT-Plus writes the Master Checksum first. An execute that fails after its erase would leave a
+main-firmware sector blank, and the boot code skips its checksum test (whose failure would start the reflashable
+recovery mode, `recovery_main`) when the word is 0. The cause was the drive (above), which isn't flashed again.
+
+The 0079 test (planned 2026-12-14; the user's drive is flashed with LT-Plus 3.0, in Chrome by hand, the CK3i for
+power). Flash LT-Plus refuses a drive whose Master Checksum is set and Restore Firmware refuses one whose isn't, so
+it goes round and ends where it started:
+1. Half Tray power-on (the CK3i: an LT-Plus 0079 starts in Mode B and takes uploads), Refresh, two dumps that must
+   match: the backup, and the variant.
+2. Auto Spoof with the drive's own dump as Source, and Manual Spoof with no changes: no sector differs, so only the
+   stability test and the verify run (bug 16's empty list).
+3. Restore Firmware: stock, with the drive's key and the correct checksum.
+4. A normal power cycle, Mode B, the 79 Unlock CD (Delay79), and a dump, which works only if the unlock did.
+5. Fix Checksum twice: the Master Checksum set, then the correct one back.
+6. Flash LT-Plus in the same power-on, then a Half Tray power-on and a dump that must match step 1's.
+Between 3 and 6 the drive is stock: if the CD unlock fails, Delay79 or the manual Play, Pause and Execute are tried.
 
 - `app/hitachi.ts`: Mode B (`SendHitachiModeBAndInquiry`, `SendModeBAndRescan`), the tray, `EjectDiscIfPresentPortIo`,
   `ReadHitachiOptions`, `ReportHitachiRevision`, `SelectHitachiRevisionRadio`, the radio buttons' handlers, the

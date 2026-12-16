@@ -20,8 +20,12 @@ only through USB adapters with register-level ("PortIO mode") access, the Xecute
   the commit it came from.
 - Don't open, read or cite `D:\Documents\GitHub\OpenJungleFlasher` (a C# port): work from the
   decompilation.
-- Never run desktop JungleFlasher on this PC: it can install its unsigned port I/O kernel driver. It runs
-  in the decompilation's XP VM or on a spare PC; ask first.
+- Desktop JungleFlasher (JungleFlasherEx, with the user's fixes) may run on this PC (the user, 2026-12-16).
+  Its manifest requires administrator rights, so it always runs elevated, and its `Form1_Load` tries to
+  install the port I/O kernel driver (portio64.sys). That driver is unsigned and Windows enforces driver
+  signatures here (no test signing), so it fails to load, and no PORTIO service is left behind (checked
+  2026-12-16); the USB adapters don't need it. Being elevated, it can't be driven by computer use: the user
+  runs it. It reaches the X360USB PRO through libusb-win32 (libusb0), where this app needs WinUSB.
 
 ## Stack
 
